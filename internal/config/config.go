@@ -4,38 +4,54 @@ package config
 
 import (
 	"crypto/tls"
+	"fmt"
 
 	"github.com/caarlos0/env/v11"
 
-	mptls "github.com/canonical/telemagent/internal/tlscfg"
+	"github.com/canonical/telemagent/internal/snapdclient"
 )
 
 // Config holds all telemagent runtime configuration.
 type Config struct {
-	Enabled    bool   `env:"ENABLED"     envDefault:"false"`
 	Endpoint   string `env:"ENDPOINT"    envDefault:"mqtt://localhost:1883"`
-	ServerPort int    `env:"PORT"        envDefault:"9090"`
 	BrokerPort string `env:"BROKER_PORT" envDefault:":1884"`
 	Email      string `env:"EMAIL"`
 	TLSConfig  *tls.Config
+
+	// QoS is the MQTT quality-of-service level used when publishing and
+	// subscribing on the remote broker. Valid values: 0, 1, 2.
+	// Default is 1 (at-least-once), suitable for telemetry data.
+	// Use 2 (exactly-once) for critical data where duplicates are unacceptable.
+	QoS byte `env:"QOS" envDefault:"1"`
 }
 
-// Load reads configuration from environment variables with the given prefix.
-func Load(opts env.Options) (Config, error) {
+// envPrefix is the environment variable prefix for all telemagent settings.
+const envPrefix = "MQTT_"
+
+// Load reads configuration from environment variables prefixed with MQTT_.
+// When Email is empty, it falls back to the brand account from the device's
+// serial assertion. TLS certificates are loaded from environment paths, or
+// generated as self-signed if not configured.
+func Load() (Config, error) {
+	opts := env.Options{Prefix: envPrefix}
 	var c Config
 	if err := env.ParseWithOptions(&c, opts); err != nil {
 		return Config{}, err
 	}
 
-	tlsCfg, err := mptls.NewConfig(opts)
-	if err != nil {
-		return Config{}, err
+	if c.Email == "" {
+		brandAccount, err := snapdclient.GetBrandAccount()
+		if err != nil {
+			return Config{}, fmt.Errorf("could not get brand account: %w", err)
+		}
+		c.Email = brandAccount
 	}
 
-	c.TLSConfig, err = mptls.Load(&tlsCfg)
+	tlsCfg, err := loadTLS(opts)
 	if err != nil {
 		return Config{}, err
 	}
+	c.TLSConfig = tlsCfg
 
 	return c, nil
 }

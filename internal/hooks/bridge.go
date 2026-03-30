@@ -1,0 +1,256 @@
+package hooks
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/canonical/mqtt.golang/autopaho"
+	"github.com/canonical/mqtt.golang/paho"
+	mochi "github.com/mochi-mqtt/server/v2"
+	"github.com/mochi-mqtt/server/v2/packets"
+)
+
+const publishTimeout = 10 * time.Second
+
+// OnStarted is called when the local MQTT server starts. It establishes
+// the connection to the remote MQTT broker and registers a handler that
+// forwards inbound remote messages to local subscribers.
+func (h *Hook) OnStarted() {
+	h.mqttConfig.OnPublishReceived = append(
+		h.mqttConfig.OnPublishReceived,
+		func(pr paho.PublishReceived) (bool, error) {
+			if err := h.server.Publish(pr.Packet.Topic, pr.Packet.Payload, pr.Packet.Retain, pr.Packet.QoS); err != nil {
+				return false, err
+			}
+			h.Log.Info("forwarded message from remote broker to local subscribers", "topic", pr.Packet.Topic)
+			return true, nil
+		},
+	)
+
+	ctx := context.Background()
+
+	c, err := autopaho.NewConnection(ctx, h.mqttConfig)
+	if err != nil {
+		h.Log.Error("could not connect to remote broker", "error", err)
+		return
+	}
+	h.mqttClient = c
+
+	if err := h.mqttClient.AwaitConnection(ctx); err != nil {
+		h.Log.Error("timed out waiting for remote broker connection", "error", err)
+	}
+}
+
+// newRemoteClientConfig builds the autopaho client configuration used to
+// connect to the remote MQTT broker.
+func (h *Hook) newRemoteClientConfig(brokerURL *url.URL, deviceMacaroon string) autopaho.ClientConfig {
+	return autopaho.ClientConfig{
+		ServerUrls:                    []*url.URL{brokerURL},
+		KeepAlive:                     20,
+		CleanStartOnInitialConnection: false,
+		SessionExpiryInterval:         60,
+		TlsCfg:                        h.cfg.TLSConfig,
+		OnConnectionUp: func(_ *autopaho.ConnectionManager, _ *paho.Connack) {
+			h.Log.Info("connected to remote MQTT broker",
+				"endpoint", h.cfg.Endpoint,
+				"device_id", h.deviceID,
+				"email", h.cfg.Email)
+		},
+		OnConnectError: func(err error) {
+			h.Log.Error("could not connect to remote broker", "error", err)
+		},
+		ConnectUsername: h.deviceID,
+		ConnectPassword: []byte(deviceMacaroon),
+		ConnectPacketBuilder: func(cp *paho.Connect, _ *url.URL) (*paho.Connect, error) {
+			if cp.Properties == nil {
+				cp.Properties = &paho.ConnectProperties{}
+			}
+			cp.Properties.User = append(cp.Properties.User,
+				paho.UserProperty{Key: "client-type", Value: "device"})
+			return cp, nil
+		},
+		ClientConfig: paho.ClientConfig{
+			ClientID: h.deviceID + "-" + strconv.Itoa(1e4+rand.Int()%9e4),
+			OnClientError: func(err error) {
+				h.Log.Error("client error", "error", err)
+			},
+			OnPublishReceived: []func(paho.PublishReceived) (bool, error){
+				func(p paho.PublishReceived) (bool, error) {
+					h.router.Route(p.Packet.Packet())
+					return false, nil
+				},
+			},
+			OnServerDisconnect: func(d *paho.Disconnect) {
+				h.Log.Info("server requested disconnect", "reason_code", d.ReasonCode)
+			},
+		},
+	}
+}
+
+// OnSubscribe rewrites local topic names into the global namespace and
+// subscribes to them on the remote broker. Topics already in the global
+// namespace (starting with '/') are validated against the snap publisher.
+func (h *Hook) OnSubscribe(cl *mochi.Client, pk packets.Packet) packets.Packet {
+	info, err := h.getSnapInfo(cl.ID)
+	if err != nil {
+		h.Log.Warn("could not get snap publisher", "error", err)
+		return packets.Packet{Filters: packets.Subscriptions{{Filter: ErrorTopic}}}
+	}
+
+	for i := range pk.Filters {
+		filter := &pk.Filters[i]
+
+		filter.Filter = h.resolveSubscribeTopic(filter.Filter, info.publisher)
+		if filter.Filter == DeniedTopic || filter.Filter == ErrorTopic {
+			continue
+		}
+
+		if err := h.subscribeRemote(filter.Filter); err != nil {
+			h.Log.Error("could not subscribe on remote broker",
+				"topic", filter.Filter, "error", err)
+		}
+	}
+
+	return pk
+}
+
+// OnPublish handles message publishing from local snaps to the remote broker.
+// Local topics are rewritten into the global namespace before forwarding.
+func (h *Hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, error) {
+	if cl.Net.Inline {
+		return pk, nil
+	}
+
+	info, err := h.getSnapInfo(cl.ID)
+	if err != nil {
+		h.Log.Warn("could not get snap publisher", "error", err)
+		return packets.Packet{}, errors.New("could not get snap publisher")
+	}
+
+	pk.TopicName, err = h.resolvePublishTopic(pk.TopicName, info.publisher)
+	if err != nil {
+		return packets.Packet{}, err
+	}
+
+	if err := h.publishRemote(pk); err != nil {
+		return packets.Packet{}, fmt.Errorf("could not publish to remote broker: %w", err)
+	}
+
+	// Return ErrRejectPacket so the local server does not deliver the
+	// message to other local subscribers — only the remote broker should
+	// receive it. Mochi logs this at DEBUG level rather than ERROR.
+	return packets.Packet{}, packets.ErrRejectPacket
+}
+
+// OnPacketEncode strips the global namespace prefix from messages delivered to
+// local subscribers so that they see only their local topic names.
+func (h *Hook) OnPacketEncode(cl *mochi.Client, pk packets.Packet) packets.Packet {
+	if pk.FixedHeader.Type != packets.Publish {
+		return pk
+	}
+
+	// Global topics have the form: /<email>/<deviceID>/<publisher>/<local...>
+	levels := strings.Split(pk.TopicName, "/")
+	levels = levels[1:] // drop leading empty element from leading '/'
+
+	if len(levels) <= 2 {
+		h.Log.Warn("topic too short for global namespace stripping", "topic", pk.TopicName)
+		return pk
+	}
+
+	info, err := h.getSnapInfo(cl.ID)
+	if err != nil {
+		h.Log.Warn("could not get snap publisher", "error", err)
+		return pk
+	}
+
+	// Only strip when the message is addressed to this device/publisher.
+	if h.deviceID != levels[1] || info.publisher != levels[2] {
+		return pk
+	}
+
+	pk.TopicName = strings.Join(levels[3:], "/")
+	h.Log.Info("stripped global namespace from topic", "result", pk.TopicName)
+	return pk
+}
+
+// resolveSubscribeTopic converts a local topic to the global namespace or
+// validates an already-global topic. Returns DeniedTopic on policy violations.
+func (h *Hook) resolveSubscribeTopic(topic, snapPublisher string) string {
+	switch {
+	case topic[0] == '/' && !h.checkPublisher(topic, snapPublisher):
+		return DeniedTopic
+	case topic[0] == '/':
+		return topic
+	case topic[0] == '$':
+		h.Log.Error("local namespace topics cannot start with $", "topic", topic)
+		return DeniedTopic
+	}
+
+	globalTopic := fmt.Sprintf("/%s/+/%s/%s", h.cfg.Email, snapPublisher, topic)
+	h.Log.Info("converted topic to global namespace", "local", topic, "global", globalTopic)
+	return globalTopic
+}
+
+// resolvePublishTopic converts a local topic to the global namespace or
+// validates an already-global topic for publishing.
+func (h *Hook) resolvePublishTopic(topic, snapPublisher string) (string, error) {
+	switch {
+	case topic[0] == '/' && !isAllowedPublishTopic(topic, snapPublisher):
+		h.Log.Warn("topic not allowed for publishing", "topic", topic)
+		return DeniedTopic, nil
+	case topic[0] == '/':
+		return topic, nil
+	case topic[0] == '$':
+		h.Log.Error("local namespace topic cannot start with $", "topic", topic)
+		return "", errors.New("local namespace topic cannot start with $")
+	}
+
+	globalTopic := fmt.Sprintf("/%s/%s/%s/%s", h.cfg.Email, h.deviceID, snapPublisher, topic)
+	h.Log.Info("converted publish topic to global namespace",
+		"local", topic, "global", globalTopic, "publisher", snapPublisher)
+	return globalTopic, nil
+}
+
+// subscribeRemote subscribes to a topic on the remote broker using the
+// configured QoS level.
+func (h *Hook) subscribeRemote(topic string) error {
+	_, err := h.mqttClient.Subscribe(context.Background(), &paho.Subscribe{
+		Subscriptions: []paho.SubscribeOptions{
+			{Topic: topic, QoS: h.cfg.QoS},
+		},
+	})
+	return err
+}
+
+// publishRemote forwards a packet to the remote broker using the configured
+// QoS level. A timeout prevents indefinite blocking when the remote broker is
+// unreachable.
+func (h *Hook) publishRemote(pk packets.Packet) error {
+	ctx, cancel := context.WithTimeout(context.Background(), publishTimeout)
+	defer cancel()
+
+	_, err := h.mqttClient.Publish(ctx, &paho.Publish{
+		QoS:     h.cfg.QoS,
+		Topic:   pk.TopicName,
+		Payload: pk.Payload,
+		Retain:  pk.FixedHeader.Retain,
+	})
+	return err
+}
+
+// isAllowedPublishTopic checks whether snapPublisher owns the given global topic.
+// Global topics have the structure: /<email>/<deviceID>/<publisher>/<local...>
+func isAllowedPublishTopic(topic, snapPublisher string) bool {
+	levels := strings.Split(topic, "/")[1:]
+	if len(levels) < 2 {
+		return false
+	}
+	return levels[1] == snapPublisher
+}

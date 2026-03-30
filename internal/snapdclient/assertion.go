@@ -16,8 +16,8 @@ func parseAssertionStream(data []byte) []Assertion {
 	// We only care about the headers.
 	var assertions []Assertion
 
-	sections := bytes.Split(data, []byte("\n\n"))
-	for _, section := range sections {
+	sections := bytes.SplitSeq(data, []byte("\n\n"))
+	for section := range sections {
 		section = bytes.TrimSpace(section)
 		if len(section) == 0 {
 			continue
