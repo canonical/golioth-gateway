@@ -7,8 +7,6 @@ import (
 	"crypto/tls"
 
 	"github.com/caarlos0/env/v11"
-
-	"github.com/canonical/telemagent/internal/macaroon"
 )
 
 // Config holds all telemagent runtime configuration.
@@ -17,7 +15,7 @@ type Config struct {
 	BrokerPort  string `env:"BROKER_PORT" envDefault:":1884"`
 	Email       string `env:"EMAIL"`
 	TLSConfig   *tls.Config
-	DeviceState macaroon.DeviceState
+	DeviceState DeviceState
 
 	// QoS is the MQTT quality-of-service level used when publishing and
 	// subscribing on the remote broker. Valid values: 0, 1, 2.
@@ -40,7 +38,7 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
-	device, err := macaroon.ReadDeviceState("")
+	device, err := readDeviceState("")
 	if err != nil {
 		return Config{}, err
 	}

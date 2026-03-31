@@ -1,4 +1,4 @@
-package macaroon
+package config
 
 import (
 	"os"
@@ -33,7 +33,7 @@ func TestReadDeviceState(t *testing.T) {
 	t.Run("valid state file", func(t *testing.T) {
 		path := writeState(t, validStateJSON)
 
-		ds, err := ReadDeviceState(path)
+		ds, err := readDeviceState(path)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -54,7 +54,7 @@ func TestReadDeviceState(t *testing.T) {
 	t.Run("device ID format", func(t *testing.T) {
 		path := writeState(t, validStateJSON)
 
-		ds, err := ReadDeviceState(path)
+		ds, err := readDeviceState(path)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -68,7 +68,7 @@ func TestReadDeviceState(t *testing.T) {
 		content := `{"data": {"auth": {"device": {"brand":"a","model":"b","serial":"c"}}}}`
 		path := writeState(t, content)
 
-		_, err := ReadDeviceState(path)
+		_, err := readDeviceState(path)
 		if err == nil {
 			t.Fatal("expected error for missing macaroon")
 		}
@@ -78,14 +78,14 @@ func TestReadDeviceState(t *testing.T) {
 		content := `{"data": {"auth": {"device": {"session-macaroon":"mac"}}}}`
 		path := writeState(t, content)
 
-		_, err := ReadDeviceState(path)
+		_, err := readDeviceState(path)
 		if err == nil {
 			t.Fatal("expected error for incomplete device identity")
 		}
 	})
 
 	t.Run("missing file", func(t *testing.T) {
-		_, err := ReadDeviceState("/nonexistent/state.json")
+		_, err := readDeviceState("/nonexistent/state.json")
 		if err == nil {
 			t.Fatal("expected error for missing file")
 		}
@@ -94,7 +94,7 @@ func TestReadDeviceState(t *testing.T) {
 	t.Run("invalid json", func(t *testing.T) {
 		path := writeState(t, "not json")
 
-		_, err := ReadDeviceState(path)
+		_, err := readDeviceState(path)
 		if err == nil {
 			t.Fatal("expected error for invalid json")
 		}

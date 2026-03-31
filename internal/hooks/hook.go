@@ -8,6 +8,7 @@ package hooks
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/url"
 	"sync"
@@ -40,6 +41,12 @@ type Hook struct {
 	server *mochi.Server
 	cfg    config.Config
 
+	// ctx is the root context for the hook's lifecycle. It is cancelled
+	// when the server stops, which tears down the remote broker connection
+	// and unblocks any in-flight publish/subscribe calls.
+	ctx    context.Context
+	cancel context.CancelFunc
+
 	// deviceID is the composite device identifier (serial.model.brand-id)
 	// resolved once at init from the snapd serial assertion.
 	deviceID string
@@ -49,20 +56,14 @@ type Hook struct {
 	mqttClient *autopaho.ConnectionManager
 	router     paho.Router
 
-	// snapClients caches snap identity keyed by mochi client ID.
+	// snapPublishers caches the publisher string keyed by mochi client ID.
 	// Populated during OnConnectAuthenticate, read by other hooks.
-	snapClientsMu sync.RWMutex
-	snapClients   map[string]snapInfo
+	snapPublishersMu sync.RWMutex
+	snapPublishers   map[string]string
 
 	// publisherCache caches publisher identity lookups with TTL.
 	publisherCacheMu sync.RWMutex
 	publisherCache   map[string]publisherCacheEntry
-}
-
-// snapInfo holds cached identity information for a connected snap client.
-type snapInfo struct {
-	publisher string
-	name      string
 }
 
 // publisherCacheEntry holds a cached result from a publisher identity lookup.
@@ -86,6 +87,7 @@ func (h *Hook) Provides(b byte) bool {
 		mochi.OnPublish,
 		mochi.OnPacketEncode,
 		mochi.OnStarted,
+		mochi.OnStopped,
 	}, []byte{b})
 }
 
@@ -97,9 +99,10 @@ func (h *Hook) Init(cfg any) error {
 		return mochi.ErrInvalidConfigType
 	}
 
+	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.server = opts.Server
 	h.cfg = opts.Cfg
-	h.snapClients = make(map[string]snapInfo)
+	h.snapPublishers = make(map[string]string)
 	h.publisherCache = make(map[string]publisherCacheEntry)
 
 	device := opts.Cfg.DeviceState

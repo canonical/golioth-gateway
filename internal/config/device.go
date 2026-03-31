@@ -1,7 +1,4 @@
-// Package macaroon reads device identity and the session macaroon directly
-// from snapd's state.json file. This requires the snap to have the
-// system-files interface with read access to /var/lib/snapd/state.json.
-package macaroon
+package config
 
 import (
 	"encoding/json"
@@ -10,8 +7,8 @@ import (
 	"os"
 )
 
-// DefaultStatePath is the default location of snapd's state file.
-const DefaultStatePath = "/var/lib/snapd/state.json"
+// defaultStatePath is the default location of snapd's state file.
+const defaultStatePath = "/var/lib/snapd/state.json"
 
 // DeviceState holds the device identity and session macaroon read from
 // snapd's state.json file.
@@ -36,12 +33,12 @@ func (d DeviceState) ID() string {
 	return d.Serial + "." + d.Model + "." + d.Brand
 }
 
-// ReadDeviceState reads the device identity and session macaroon from
-// snapd's state.json at the given path. If path is empty, DefaultStatePath
+// readDeviceState reads the device identity and session macaroon from
+// snapd's state.json at the given path. If path is empty, defaultStatePath
 // is used.
-func ReadDeviceState(path string) (DeviceState, error) {
+func readDeviceState(path string) (DeviceState, error) {
 	if path == "" {
-		path = DefaultStatePath
+		path = defaultStatePath
 	}
 
 	data, err := os.ReadFile(path)

@@ -36,19 +36,19 @@ func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 	// the snap name so that topic namespacing still works.
 	publisher := cmp.Or(info.Publisher.Username, info.Publisher.ID, snapName)
 
-	h.snapClientsMu.Lock()
-	h.snapClients[cl.ID] = snapInfo{publisher: publisher, name: snapName}
-	h.snapClientsMu.Unlock()
+	h.snapPublishersMu.Lock()
+	h.snapPublishers[cl.ID] = publisher
+	h.snapPublishersMu.Unlock()
 
 	h.Log.Info("authenticated snap connection", "snap", snapName, "publisher", publisher)
 	return true
 }
 
-// OnDisconnect cleans up cached snap info when a client disconnects.
+// OnDisconnect cleans up the cached publisher when a client disconnects.
 func (h *Hook) OnDisconnect(cl *mochi.Client, err error, expire bool) {
-	h.snapClientsMu.Lock()
-	delete(h.snapClients, cl.ID)
-	h.snapClientsMu.Unlock()
+	h.snapPublishersMu.Lock()
+	delete(h.snapPublishers, cl.ID)
+	h.snapPublishersMu.Unlock()
 }
 
 // OnACLCheck enforces access control on topics. Publishing is always allowed;
@@ -66,16 +66,16 @@ func (h *Hook) OnACLCheck(cl *mochi.Client, topic string, write bool) bool {
 	return true
 }
 
-// getSnapInfo returns the cached snap identity for a client, or an error
+// snapPublisher returns the cached publisher string for a client, or an error
 // if the client was not previously authenticated.
-func (h *Hook) getSnapInfo(clientID string) (snapInfo, error) {
-	h.snapClientsMu.RLock()
-	info, ok := h.snapClients[clientID]
-	h.snapClientsMu.RUnlock()
+func (h *Hook) snapPublisher(clientID string) (string, error) {
+	h.snapPublishersMu.RLock()
+	publisher, ok := h.snapPublishers[clientID]
+	h.snapPublishersMu.RUnlock()
 	if !ok {
-		return snapInfo{}, fmt.Errorf("could not find cached snap info for client %s", clientID)
+		return "", fmt.Errorf("could not find cached publisher for client %s", clientID)
 	}
-	return info, nil
+	return publisher, nil
 }
 
 // checkPublisher validates that a global topic belongs to the connecting snap

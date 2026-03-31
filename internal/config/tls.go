@@ -100,6 +100,32 @@ func appendRootCA(cfg *tls.Config, path string) error {
 	return nil
 }
 
+// certsValid checks whether a cert/key pair exists on disk and the
+// certificate has not yet expired.
+func certsValid(certPath, keyPath string) bool {
+	_, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		return false
+	}
+
+	pemData, err := os.ReadFile(certPath)
+	if err != nil {
+		return false
+	}
+
+	block, _ := pem.Decode(pemData)
+	if block == nil {
+		return false
+	}
+
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return false
+	}
+
+	return time.Now().Before(cert.NotAfter)
+}
+
 func loadCertFile(certFile string) ([]byte, error) {
 	if certFile != "" {
 		return os.ReadFile(certFile)
@@ -108,8 +134,18 @@ func loadCertFile(certFile string) ([]byte, error) {
 }
 
 // generateCertificates creates a self-signed CA and server certificate pair
-// in outDir and returns the paths to cert, CA, and key files.
+// in outDir and returns the paths to cert, CA, and key files. If valid
+// certificates already exist the existing paths are returned without
+// regenerating, so that clients that pinned the cert are not invalidated.
 func generateCertificates(outDir string) (certPath, caPath, keyPath string, err error) {
+	caPath = filepath.Join(outDir, "ca.crt")
+	certPath = filepath.Join(outDir, "cert.crt")
+	keyPath = filepath.Join(outDir, "key.pem")
+
+	if certsValid(certPath, keyPath) {
+		return certPath, caPath, keyPath, nil
+	}
+
 	if err = os.MkdirAll(outDir, 0700); err != nil {
 		return
 	}
@@ -175,10 +211,6 @@ func generateCertificates(outDir string) (certPath, caPath, keyPath string, err 
 	if err = pem.Encode(&serverKeyPEM, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(serverKey)}); err != nil {
 		return
 	}
-
-	caPath = filepath.Join(outDir, "ca.crt")
-	certPath = filepath.Join(outDir, "cert.crt")
-	keyPath = filepath.Join(outDir, "key.pem")
 
 	if err = os.WriteFile(caPath, caCertPEM.Bytes(), 0644); err != nil {
 		return

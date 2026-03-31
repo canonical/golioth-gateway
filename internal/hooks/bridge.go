@@ -33,16 +33,14 @@ func (h *Hook) OnStarted() {
 		},
 	)
 
-	ctx := context.Background()
-
-	c, err := autopaho.NewConnection(ctx, h.mqttConfig)
+	c, err := autopaho.NewConnection(h.ctx, h.mqttConfig)
 	if err != nil {
 		h.Log.Error("could not connect to remote broker", "error", err)
 		return
 	}
 	h.mqttClient = c
 
-	if err := h.mqttClient.AwaitConnection(ctx); err != nil {
+	if err := h.mqttClient.AwaitConnection(h.ctx); err != nil {
 		h.Log.Error("timed out waiting for remote broker connection", "error", err)
 	}
 }
@@ -97,7 +95,7 @@ func (h *Hook) newRemoteClientConfig(brokerURL *url.URL, deviceMacaroon string) 
 // subscribes to them on the remote broker. Topics already in the global
 // namespace (starting with '/') are validated against the snap publisher.
 func (h *Hook) OnSubscribe(cl *mochi.Client, pk packets.Packet) packets.Packet {
-	info, err := h.getSnapInfo(cl.ID)
+	publisher, err := h.snapPublisher(cl.ID)
 	if err != nil {
 		h.Log.Warn("could not get snap publisher", "error", err)
 		return packets.Packet{Filters: packets.Subscriptions{{Filter: ErrorTopic}}}
@@ -106,7 +104,7 @@ func (h *Hook) OnSubscribe(cl *mochi.Client, pk packets.Packet) packets.Packet {
 	for i := range pk.Filters {
 		filter := &pk.Filters[i]
 
-		filter.Filter = h.resolveSubscribeTopic(filter.Filter, info.publisher)
+		filter.Filter = h.resolveSubscribeTopic(filter.Filter, publisher)
 		if filter.Filter == DeniedTopic || filter.Filter == ErrorTopic {
 			continue
 		}
@@ -127,13 +125,13 @@ func (h *Hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 		return pk, nil
 	}
 
-	info, err := h.getSnapInfo(cl.ID)
+	publisher, err := h.snapPublisher(cl.ID)
 	if err != nil {
 		h.Log.Warn("could not get snap publisher", "error", err)
 		return packets.Packet{}, errors.New("could not get snap publisher")
 	}
 
-	pk.TopicName, err = h.resolvePublishTopic(pk.TopicName, info.publisher)
+	pk.TopicName, err = h.resolvePublishTopic(pk.TopicName, publisher)
 	if err != nil {
 		return packets.Packet{}, err
 	}
@@ -164,14 +162,14 @@ func (h *Hook) OnPacketEncode(cl *mochi.Client, pk packets.Packet) packets.Packe
 		return pk
 	}
 
-	info, err := h.getSnapInfo(cl.ID)
+	publisher, err := h.snapPublisher(cl.ID)
 	if err != nil {
 		h.Log.Warn("could not get snap publisher", "error", err)
 		return pk
 	}
 
 	// Only strip when the message is addressed to this device/publisher.
-	if h.deviceID != levels[1] || info.publisher != levels[2] {
+	if h.deviceID != levels[1] || publisher != levels[2] {
 		return pk
 	}
 
@@ -218,10 +216,21 @@ func (h *Hook) resolvePublishTopic(topic, snapPublisher string) (string, error) 
 	return globalTopic, nil
 }
 
+// OnStopped is called when the local MQTT server stops. It cancels the
+// root context, which tears down the remote broker connection and unblocks
+// any in-flight operations.
+func (h *Hook) OnStopped() {
+	h.cancel()
+	if h.mqttClient != nil {
+		_ = h.mqttClient.Disconnect(context.Background())
+	}
+	h.Log.Info("remote broker connection closed")
+}
+
 // subscribeRemote subscribes to a topic on the remote broker using the
 // configured QoS level.
 func (h *Hook) subscribeRemote(topic string) error {
-	_, err := h.mqttClient.Subscribe(context.Background(), &paho.Subscribe{
+	_, err := h.mqttClient.Subscribe(h.ctx, &paho.Subscribe{
 		Subscriptions: []paho.SubscribeOptions{
 			{Topic: topic, QoS: h.cfg.QoS},
 		},
@@ -233,7 +242,7 @@ func (h *Hook) subscribeRemote(topic string) error {
 // QoS level. A timeout prevents indefinite blocking when the remote broker is
 // unreachable.
 func (h *Hook) publishRemote(pk packets.Packet) error {
-	ctx, cancel := context.WithTimeout(context.Background(), publishTimeout)
+	ctx, cancel := context.WithTimeout(h.ctx, publishTimeout)
 	defer cancel()
 
 	_, err := h.mqttClient.Publish(ctx, &paho.Publish{
@@ -249,8 +258,9 @@ func (h *Hook) publishRemote(pk packets.Packet) error {
 // Global topics have the structure: /<email>/<deviceID>/<publisher>/<local...>
 func isAllowedPublishTopic(topic, snapPublisher string) bool {
 	levels := strings.Split(topic, "/")[1:]
-	if len(levels) < 2 {
+	if len(levels) <= 2 {
 		return false
 	}
-	return levels[1] == snapPublisher
+
+	return levels[2] == snapPublisher
 }
