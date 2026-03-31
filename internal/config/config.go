@@ -3,6 +3,7 @@
 package config
 
 import (
+	"cmp"
 	"crypto/tls"
 
 	"github.com/caarlos0/env/v11"
@@ -44,10 +45,7 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	c.DeviceState = device
-
-	if c.Email == "" {
-		c.Email = device.Brand
-	}
+	c.Email = cmp.Or(c.Email, device.Brand)
 
 	tlsCfg, err := loadTLS(opts)
 	if err != nil {

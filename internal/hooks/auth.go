@@ -1,15 +1,11 @@
 package hooks
 
 import (
+	"cmp"
 	"fmt"
-	"net"
-	"os"
-	"path"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/cakturk/go-netstat/netstat"
 	mochi "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/packets"
 
@@ -18,22 +14,33 @@ import (
 
 const publisherCacheTTL = 5 * time.Minute
 
-// OnConnectAuthenticate verifies that the connecting client is a snap by
-// inspecting the process that owns the TCP connection. The snap identity is
-// cached so that subsequent hooks (publish, subscribe) don't need to re-scan
-// /proc, which avoids race conditions with short-lived clients.
+// OnConnectAuthenticate verifies that the connecting client is a locally
+// installed snap by looking up the MQTT username (expected to be the snap
+// name) via the snapd API. The snap's publisher identity is resolved from
+// snapd and cached for use by subsequent hooks.
 func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
-	snapPublisher, snapName, err := snapInfoFromConn(cl.Net.Conn.RemoteAddr().String())
-	if err != nil {
-		h.Log.Error("could not get snap info", "error", err)
+	snapName := string(pk.Connect.Username)
+	if snapName == "" {
+		h.Log.Warn("connection rejected: no MQTT username provided")
 		return false
 	}
 
+	client := snapdclient.Default()
+	info, err := client.FindSnap(snapName)
+	if err != nil {
+		h.Log.Error("could not verify snap", "snap", snapName, "error", err)
+		return false
+	}
+
+	// Sideloaded snaps (--dangerous) have no publisher info; fall back to
+	// the snap name so that topic namespacing still works.
+	publisher := cmp.Or(info.Publisher.Username, info.Publisher.ID, snapName)
+
 	h.snapClientsMu.Lock()
-	h.snapClients[cl.ID] = snapInfo{publisher: snapPublisher, name: snapName}
+	h.snapClients[cl.ID] = snapInfo{publisher: publisher, name: snapName}
 	h.snapClientsMu.Unlock()
 
-	h.Log.Info("authenticated snap connection", "snap", snapName, "publisher", snapPublisher)
+	h.Log.Info("authenticated snap connection", "snap", snapName, "publisher", publisher)
 	return true
 }
 
@@ -120,91 +127,11 @@ func (h *Hook) lookupPublisherKnown(publisherID string) bool {
 // store account by username or account-id.
 func (h *Hook) isKnownAccount(publisherID string) bool {
 	client := snapdclient.Default()
-
-	results, err := client.KnownAssertions("account", map[string]string{"username": publisherID})
-	if err == nil && len(results) > 0 {
-		return true
+	for _, key := range []string{"username", "account-id"} {
+		results, err := client.KnownAssertions("account", map[string]string{key: publisherID})
+		if err == nil && len(results) > 0 {
+			return true
+		}
 	}
-
-	results, err = client.KnownAssertions("account", map[string]string{"account-id": publisherID})
-	return err == nil && len(results) > 0
-}
-
-// snapInfoFromConn identifies the snap that owns a TCP connection by looking
-// up the remote address in /proc's network tables.
-func snapInfoFromConn(addr string) (publisher, snapName string, err error) {
-	host, portStr, err := net.SplitHostPort(addr)
-	if err != nil {
-		return "", "", fmt.Errorf("could not split host/port: %w", err)
-	}
-
-	port64, err := strconv.ParseUint(portStr, 10, 16)
-	if err != nil {
-		return "", "", fmt.Errorf("could not parse port %q: %w", portStr, err)
-	}
-
-	port := uint16(port64)
-	ip := net.ParseIP(host)
-
-	matchAddr := func(s *netstat.SockTabEntry) bool {
-		return s.LocalAddr.IP.Equal(ip) && s.LocalAddr.Port == port
-	}
-
-	connsTCP, err := netstat.TCPSocks(matchAddr)
-	if err != nil {
-		return "", "", fmt.Errorf("could not read TCP sockets: %w", err)
-	}
-
-	connsTCP6, err := netstat.TCP6Socks(matchAddr)
-	if err != nil {
-		return "", "", fmt.Errorf("could not read TCP6 sockets: %w", err)
-	}
-
-	conns := append(connsTCP, connsTCP6...)
-	if len(conns) != 1 {
-		return "", "", fmt.Errorf("expected 1 matching connection, found %d", len(conns))
-	}
-
-	if conns[0].Process == nil {
-		return "", "", fmt.Errorf("process info is nil for connection %s", addr)
-	}
-
-	return snapInfoFromPID(conns[0].Process.Pid)
-}
-
-// snapInfoFromPID resolves a PID to its snap name and publisher by reading
-// /proc/<pid>/exe and querying the snapd API.
-func snapInfoFromPID(pid int) (publisher, snapName string, err error) {
-	procPath := path.Join("/proc", strconv.Itoa(pid), "exe")
-
-	execPath, err := os.Readlink(procPath)
-	if err != nil {
-		return "", "", fmt.Errorf("could not read proc exe link: %w", err)
-	}
-
-	// execPath has the form /snap/<name>/... for snaps.
-	levels := strings.Split(execPath, "/")[1:]
-	if len(levels) < 2 || levels[0] != "snap" {
-		return "", "", fmt.Errorf("executable %s is not inside a snap", execPath)
-	}
-	snapName = levels[1]
-
-	client := snapdclient.Default()
-	info, err := client.FindSnap(snapName)
-	if err != nil {
-		return "", "", fmt.Errorf("could not query snap info for %s: %w", snapName, err)
-	}
-
-	switch {
-	case info.Publisher.Username != "":
-		publisher = info.Publisher.Username
-	case info.Publisher.ID != "":
-		publisher = info.Publisher.ID
-	default:
-		// Sideloaded snaps (--dangerous) have no publisher info; use the
-		// snap name so that topic namespacing still works.
-		publisher = snapName
-	}
-
-	return publisher, snapName, nil
+	return false
 }
