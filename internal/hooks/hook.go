@@ -18,8 +18,6 @@ import (
 	mochi "github.com/mochi-mqtt/server/v2"
 
 	"github.com/canonical/telemagent/internal/config"
-	"github.com/canonical/telemagent/internal/macaroon"
-	"github.com/canonical/telemagent/internal/snapdclient"
 )
 
 const (
@@ -104,20 +102,12 @@ func (h *Hook) Init(cfg any) error {
 	h.snapClients = make(map[string]snapInfo)
 	h.publisherCache = make(map[string]publisherCacheEntry)
 
-	deviceID, err := snapdclient.GetDeviceID()
-	if err != nil {
-		return fmt.Errorf("could not determine device ID: %w", err)
-	}
-	h.deviceID = deviceID
-
-	deviceMacaroon, err := macaroon.ReadDeviceSessionMacaroon("")
-	if err != nil {
-		return fmt.Errorf("could not read device macaroon: %w", err)
-	}
+	device := opts.Cfg.DeviceState
+	h.deviceID = device.ID()
 
 	h.Log.Info("hook initialized",
 		"device_id", h.deviceID,
-		"macaroon_prefix", deviceMacaroon[:min(8, len(deviceMacaroon))])
+		"macaroon_prefix", device.Macaroon[:min(8, len(device.Macaroon))])
 
 	brokerURL, err := url.Parse(h.cfg.Endpoint)
 	if err != nil {
@@ -125,7 +115,7 @@ func (h *Hook) Init(cfg any) error {
 	}
 
 	h.router = paho.NewStandardRouter()
-	h.mqttConfig = h.newRemoteClientConfig(brokerURL, deviceMacaroon)
+	h.mqttConfig = h.newRemoteClientConfig(brokerURL, device.Macaroon)
 
 	return nil
 }

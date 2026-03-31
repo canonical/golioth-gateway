@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -161,53 +160,4 @@ func (c *Client) KnownAssertions(assertionType string, headers map[string]string
 	}
 
 	return parseAssertionStream(body), nil
-}
-
-const (
-	// retryBaseDelay is the base delay between serial assertion retries.
-	retryBaseDelay = 500 * time.Millisecond
-	// maxRetries is the number of attempts for serial assertion queries.
-	maxRetries = 5
-)
-
-// fetchSerialAssertions queries the snapd API for serial assertions with
-// exponential back-off retries.
-func fetchSerialAssertions() ([]Assertion, error) {
-	client := Default()
-
-	var assertions []Assertion
-	var err error
-	for i := range maxRetries {
-		assertions, err = client.KnownAssertions("serial", nil)
-		if err == nil && len(assertions) > 0 {
-			return assertions, nil
-		}
-		time.Sleep(retryBaseDelay * time.Duration(math.Pow(2, float64(i))))
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("could not fetch serial assertions after %d retries: %w", maxRetries, err)
-	}
-	return nil, fmt.Errorf("could not get serial assertions after %d retries", maxRetries)
-}
-
-// GetDeviceID retrieves a composite device identifier (serial.model.brand-id)
-// from the local snapd daemon's serial assertion.
-func GetDeviceID() (string, error) {
-	assertions, err := fetchSerialAssertions()
-	if err != nil {
-		return "", err
-	}
-
-	h := assertions[0].Headers
-	return h["serial"] + "." + h["model"] + "." + h["brand-id"], nil
-}
-
-// GetBrandAccount retrieves the brand-id from the device's serial assertion.
-func GetBrandAccount() (string, error) {
-	assertions, err := fetchSerialAssertions()
-	if err != nil {
-		return "", err
-	}
-	return assertions[0].Headers["brand-id"], nil
 }
