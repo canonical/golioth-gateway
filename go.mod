@@ -1,11 +1,12 @@
 module github.com/canonical/telemagent
 
-go 1.25
+go 1.25.0
 
 require (
 	github.com/caarlos0/env/v11 v11.3.1
 	github.com/canonical/mqtt.golang v0.1.7
 	github.com/mochi-mqtt/server/v2 v2.7.9
+	golang.org/x/sys v0.42.0
 )
 
 require (

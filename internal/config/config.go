@@ -5,14 +5,16 @@ package config
 import (
 	"cmp"
 	"crypto/tls"
+	"os"
+	"path/filepath"
 
 	"github.com/caarlos0/env/v11"
 )
 
 // Config holds all telemagent runtime configuration.
 type Config struct {
-	Endpoint    string `env:"ENDPOINT"    envDefault:"mqtt://localhost:1883"`
-	BrokerPort  string `env:"BROKER_PORT" envDefault:":1884"`
+	Endpoint    string `env:"ENDPOINT"     envDefault:"mqtt://localhost:1883"`
+	SocketPath  string `env:"SOCKET_PATH"`
 	Email       string `env:"EMAIL"`
 	TLSConfig   *tls.Config
 	DeviceState DeviceState
@@ -27,10 +29,19 @@ type Config struct {
 // envPrefix is the environment variable prefix for all telemagent settings.
 const envPrefix = "MQTT_"
 
+// defaultSocketPath returns the default Unix socket path.
+// Inside a snap, $SNAP_DATA/mqtt-socket is used so the directory can be
+// shared with other snaps via the content interface.
+func defaultSocketPath() string {
+	if d := os.Getenv("SNAP_DATA"); d != "" {
+		return filepath.Join(d, "mqtt-socket", "mqtt.sock")
+	}
+	return "/run/telemagent/mqtt.sock"
+}
+
 // Load reads configuration from environment variables prefixed with MQTT_.
 // When Email is empty, it falls back to the brand account from the device's
-// state file. TLS certificates are loaded from environment paths, or
-// generated as self-signed if not configured.
+// state file. TLS certificates are loaded for the remote broker connection.
 func Load() (Config, error) {
 	opts := env.Options{Prefix: envPrefix}
 	var c Config
@@ -44,6 +55,7 @@ func Load() (Config, error) {
 	}
 	c.DeviceState = device
 	c.Email = cmp.Or(c.Email, device.Brand)
+	c.SocketPath = cmp.Or(c.SocketPath, defaultSocketPath())
 
 	tlsCfg, err := loadTLS(opts)
 	if err != nil {

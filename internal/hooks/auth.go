@@ -9,23 +9,35 @@ import (
 	mochi "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/packets"
 
-	"github.com/canonical/telemagent/internal/snapdclient"
+	"github.com/canonical/telemagent/internal/peercred"
 )
 
 const publisherCacheTTL = 5 * time.Minute
 
-// OnConnectAuthenticate verifies that the connecting client is a locally
-// installed snap by looking up the MQTT username (expected to be the snap
-// name) via the snapd API. The snap's publisher identity is resolved from
-// snapd and cached for use by subsequent hooks.
+// OnConnectAuthenticate identifies the connecting snap using kernel-verified
+// peer credentials from the Unix domain socket. The peer PID is resolved to
+// a snap name via its cgroup, then verified against the snapd API.
 func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
-	snapName := string(pk.Connect.Username)
-	if snapName == "" {
-		h.Log.Warn("connection rejected: no MQTT username provided")
+	cred, err := peercred.FromConn(cl.Net.Conn)
+	if err != nil {
+		h.Log.Error("connection rejected: could not get peer credentials", "error", err)
 		return false
 	}
 
-	client := snapdclient.Default()
+	snapName, err := peercred.SnapName(cred.PID)
+	if err != nil {
+		h.Log.Error("connection rejected: could not resolve snap name from PID",
+			"pid", cred.PID, "error", err)
+		return false
+	}
+
+	if snapName == "" {
+		h.Log.Warn("connection rejected: process is not a snap",
+			"pid", cred.PID, "uid", cred.UID)
+		return false
+	}
+
+	client := h.snapd
 	info, err := client.FindSnap(snapName)
 	if err != nil {
 		h.Log.Error("could not verify snap", "snap", snapName, "error", err)
@@ -40,7 +52,9 @@ func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 	h.snapPublishers[cl.ID] = publisher
 	h.snapPublishersMu.Unlock()
 
-	h.Log.Info("authenticated snap connection", "snap", snapName, "publisher", publisher)
+	h.Log.Info("authenticated snap connection",
+		"snap", snapName, "publisher", publisher,
+		"pid", cred.PID, "uid", cred.UID)
 	return true
 }
 
@@ -78,9 +92,11 @@ func (h *Hook) snapPublisher(clientID string) (string, error) {
 	return publisher, nil
 }
 
-// checkPublisher validates that a global topic belongs to the connecting snap
-// and verifies the publisher identity against the snap store.
-func (h *Hook) checkPublisher(topic, snapPublisher string) bool {
+// isAllowedSubscription verifies that a snap may subscribe to a global topic.
+// It rejects topics whose publisher segment matches a known store account
+// (anti-impersonation) and checks that the publisher segment matches the
+// connecting snap's publisher.
+func (h *Hook) isAllowedSubscription(topic, snapPublisher string) bool {
 	levels := strings.Split(topic, "/")[1:]
 	if len(levels) < 2 {
 		h.Log.Warn("global topic missing publisher/device segments", "topic", topic)
@@ -126,9 +142,8 @@ func (h *Hook) lookupPublisherKnown(publisherID string) bool {
 // isKnownAccount queries snapd to check if publisherID matches a registered
 // store account by username or account-id.
 func (h *Hook) isKnownAccount(publisherID string) bool {
-	client := snapdclient.Default()
 	for _, key := range []string{"username", "account-id"} {
-		results, err := client.KnownAssertions("account", map[string]string{key: publisherID})
+		results, err := h.snapd.KnownAssertions("account", map[string]string{key: publisherID})
 		if err == nil && len(results) > 0 {
 			return true
 		}

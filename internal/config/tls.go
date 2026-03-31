@@ -83,12 +83,13 @@ func loadTLS(opts env.Options) (*tls.Config, error) {
 // appendRootCA reads a PEM file and adds it to cfg.RootCAs. It is a no-op
 // when path is empty.
 func appendRootCA(cfg *tls.Config, path string) error {
-	rootCA, err := loadCertFile(path)
+	if path == "" {
+		return nil
+	}
+
+	rootCA, err := os.ReadFile(path)
 	if err != nil {
 		return errors.Join(errLoadServerCA, err)
-	}
-	if len(rootCA) == 0 {
-		return nil
 	}
 
 	if cfg.RootCAs == nil {
@@ -126,33 +127,26 @@ func certsValid(certPath, keyPath string) bool {
 	return time.Now().Before(cert.NotAfter)
 }
 
-func loadCertFile(certFile string) ([]byte, error) {
-	if certFile != "" {
-		return os.ReadFile(certFile)
-	}
-	return []byte{}, nil
-}
-
 // generateCertificates creates a self-signed CA and server certificate pair
 // in outDir and returns the paths to cert, CA, and key files. If valid
 // certificates already exist the existing paths are returned without
 // regenerating, so that clients that pinned the cert are not invalidated.
-func generateCertificates(outDir string) (certPath, caPath, keyPath string, err error) {
-	caPath = filepath.Join(outDir, "ca.crt")
-	certPath = filepath.Join(outDir, "cert.crt")
-	keyPath = filepath.Join(outDir, "key.pem")
+func generateCertificates(outDir string) (string, string, string, error) {
+	caPath := filepath.Join(outDir, "ca.crt")
+	certPath := filepath.Join(outDir, "cert.crt")
+	keyPath := filepath.Join(outDir, "key.pem")
 
 	if certsValid(certPath, keyPath) {
 		return certPath, caPath, keyPath, nil
 	}
 
-	if err = os.MkdirAll(outDir, 0700); err != nil {
-		return
+	if err := os.MkdirAll(outDir, 0700); err != nil {
+		return "", "", "", fmt.Errorf("creating cert directory: %w", err)
 	}
 
 	caKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
-		return
+		return "", "", "", fmt.Errorf("generating CA key: %w", err)
 	}
 
 	caTemplate := x509.Certificate{
@@ -171,17 +165,17 @@ func generateCertificates(outDir string) (certPath, caPath, keyPath string, err 
 
 	caCertBytes, err := x509.CreateCertificate(rand.Reader, &caTemplate, &caTemplate, &caKey.PublicKey, caKey)
 	if err != nil {
-		return
+		return "", "", "", fmt.Errorf("creating CA certificate: %w", err)
 	}
 
 	var caCertPEM bytes.Buffer
-	if err = pem.Encode(&caCertPEM, &pem.Block{Type: "CERTIFICATE", Bytes: caCertBytes}); err != nil {
-		return
+	if err := pem.Encode(&caCertPEM, &pem.Block{Type: "CERTIFICATE", Bytes: caCertBytes}); err != nil {
+		return "", "", "", fmt.Errorf("encoding CA cert PEM: %w", err)
 	}
 
 	serverKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
-		return
+		return "", "", "", fmt.Errorf("generating server key: %w", err)
 	}
 
 	serverTemplate := x509.Certificate{
@@ -199,28 +193,28 @@ func generateCertificates(outDir string) (certPath, caPath, keyPath string, err 
 
 	serverCertBytes, err := x509.CreateCertificate(rand.Reader, &serverTemplate, &caTemplate, &serverKey.PublicKey, caKey)
 	if err != nil {
-		return
+		return "", "", "", fmt.Errorf("creating server certificate: %w", err)
 	}
 
 	var serverCertPEM bytes.Buffer
-	if err = pem.Encode(&serverCertPEM, &pem.Block{Type: "CERTIFICATE", Bytes: serverCertBytes}); err != nil {
-		return
+	if err := pem.Encode(&serverCertPEM, &pem.Block{Type: "CERTIFICATE", Bytes: serverCertBytes}); err != nil {
+		return "", "", "", fmt.Errorf("encoding server cert PEM: %w", err)
 	}
 
 	var serverKeyPEM bytes.Buffer
-	if err = pem.Encode(&serverKeyPEM, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(serverKey)}); err != nil {
-		return
+	if err := pem.Encode(&serverKeyPEM, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(serverKey)}); err != nil {
+		return "", "", "", fmt.Errorf("encoding server key PEM: %w", err)
 	}
 
-	if err = os.WriteFile(caPath, caCertPEM.Bytes(), 0644); err != nil {
-		return
+	if err := os.WriteFile(caPath, caCertPEM.Bytes(), 0644); err != nil {
+		return "", "", "", fmt.Errorf("writing CA cert: %w", err)
 	}
-	if err = os.WriteFile(certPath, serverCertPEM.Bytes(), 0644); err != nil {
-		return
+	if err := os.WriteFile(certPath, serverCertPEM.Bytes(), 0644); err != nil {
+		return "", "", "", fmt.Errorf("writing server cert: %w", err)
 	}
-	if err = os.WriteFile(keyPath, serverKeyPEM.Bytes(), 0600); err != nil {
-		return
+	if err := os.WriteFile(keyPath, serverKeyPEM.Bytes(), 0600); err != nil {
+		return "", "", "", fmt.Errorf("writing server key: %w", err)
 	}
 
-	return
+	return certPath, caPath, keyPath, nil
 }

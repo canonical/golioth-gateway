@@ -48,7 +48,7 @@ func run(ctx context.Context, w io.Writer) error {
 
 	logger.Info("telemagent started",
 		"endpoint", cfg.Endpoint,
-		"broker_port", cfg.BrokerPort,
+		"socket", cfg.SocketPath,
 		"email", cfg.Email)
 
 	<-ctx.Done()

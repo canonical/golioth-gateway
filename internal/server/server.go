@@ -1,11 +1,13 @@
 // Package server initialises and runs the local mochi-mqtt broker used by
-// telemagent. It wires the hook layer, TLS listener, and inline client
+// telemagent. It wires the hook layer, Unix socket listener, and inline client
 // together so that callers only need a config.Config and a logger.
 package server
 
 import (
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 
 	mochi "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/listeners"
@@ -15,7 +17,7 @@ import (
 )
 
 // New creates a mochi-mqtt server, registers the telemagent hook, and adds
-// a TLS-enabled TCP listener based on cfg.
+// a Unix domain socket listener. The socket path is taken from cfg.SocketPath.
 func New(cfg config.Config, logger *slog.Logger) (*mochi.Server, error) {
 	srv := mochi.New(&mochi.Options{
 		Logger:       logger,
@@ -32,14 +34,24 @@ func New(cfg config.Config, logger *slog.Logger) (*mochi.Server, error) {
 		return nil, fmt.Errorf("could not add hook: %w", err)
 	}
 
-	tcp := listeners.NewTCP(listeners.Config{
-		ID:        "t1",
-		Address:   cfg.BrokerPort,
-		TLSConfig: cfg.TLSConfig,
+	// Ensure the socket directory exists before the listener tries to bind.
+	if err := os.MkdirAll(filepath.Dir(cfg.SocketPath), 0755); err != nil {
+		return nil, fmt.Errorf("could not create socket directory: %w", err)
+	}
+
+	unix := listeners.NewUnixSock(listeners.Config{
+		ID:      "u1",
+		Address: cfg.SocketPath,
 	})
 
-	if err := srv.AddListener(tcp); err != nil {
-		return nil, fmt.Errorf("could not add TCP listener: %w", err)
+	if err := srv.AddListener(unix); err != nil {
+		return nil, fmt.Errorf("could not add Unix socket listener: %w", err)
+	}
+
+	// Make the socket accessible to other snaps connected via the content
+	// interface. The default 0755 prevents non-root processes from connecting.
+	if err := os.Chmod(cfg.SocketPath, 0666); err != nil {
+		return nil, fmt.Errorf("could not set socket permissions: %w", err)
 	}
 
 	return srv, nil

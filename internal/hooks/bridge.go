@@ -19,20 +19,8 @@ import (
 const publishTimeout = 10 * time.Second
 
 // OnStarted is called when the local MQTT server starts. It establishes
-// the connection to the remote MQTT broker and registers a handler that
-// forwards inbound remote messages to local subscribers.
+// the connection to the remote MQTT broker.
 func (h *Hook) OnStarted() {
-	h.mqttConfig.OnPublishReceived = append(
-		h.mqttConfig.OnPublishReceived,
-		func(pr paho.PublishReceived) (bool, error) {
-			if err := h.server.Publish(pr.Packet.Topic, pr.Packet.Payload, pr.Packet.Retain, pr.Packet.QoS); err != nil {
-				return false, err
-			}
-			h.Log.Info("forwarded message from remote broker to local subscribers", "topic", pr.Packet.Topic)
-			return true, nil
-		},
-	)
-
 	c, err := autopaho.NewConnection(h.ctx, h.mqttConfig)
 	if err != nil {
 		h.Log.Error("could not connect to remote broker", "error", err)
@@ -79,9 +67,12 @@ func (h *Hook) newRemoteClientConfig(brokerURL *url.URL, deviceMacaroon string) 
 				h.Log.Error("client error", "error", err)
 			},
 			OnPublishReceived: []func(paho.PublishReceived) (bool, error){
-				func(p paho.PublishReceived) (bool, error) {
-					h.router.Route(p.Packet.Packet())
-					return false, nil
+				func(pr paho.PublishReceived) (bool, error) {
+					if err := h.server.Publish(pr.Packet.Topic, pr.Packet.Payload, pr.Packet.Retain, pr.Packet.QoS); err != nil {
+						return false, err
+					}
+					h.Log.Info("forwarded message from remote broker to local subscribers", "topic", pr.Packet.Topic)
+					return true, nil
 				},
 			},
 			OnServerDisconnect: func(d *paho.Disconnect) {
@@ -181,8 +172,12 @@ func (h *Hook) OnPacketEncode(cl *mochi.Client, pk packets.Packet) packets.Packe
 // resolveSubscribeTopic converts a local topic to the global namespace or
 // validates an already-global topic. Returns DeniedTopic on policy violations.
 func (h *Hook) resolveSubscribeTopic(topic, snapPublisher string) string {
+	if topic == "" {
+		return ErrorTopic
+	}
+
 	switch {
-	case topic[0] == '/' && !h.checkPublisher(topic, snapPublisher):
+	case topic[0] == '/' && !h.isAllowedSubscription(topic, snapPublisher):
 		return DeniedTopic
 	case topic[0] == '/':
 		return topic
@@ -199,6 +194,10 @@ func (h *Hook) resolveSubscribeTopic(topic, snapPublisher string) string {
 // resolvePublishTopic converts a local topic to the global namespace or
 // validates an already-global topic for publishing.
 func (h *Hook) resolvePublishTopic(topic, snapPublisher string) (string, error) {
+	if topic == "" {
+		return "", errors.New("empty topic")
+	}
+
 	switch {
 	case topic[0] == '/' && !isAllowedPublishTopic(topic, snapPublisher):
 		h.Log.Warn("topic not allowed for publishing", "topic", topic)

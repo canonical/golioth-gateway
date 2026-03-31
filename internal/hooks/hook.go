@@ -7,7 +7,6 @@
 package hooks
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"net/url"
@@ -19,6 +18,7 @@ import (
 	mochi "github.com/mochi-mqtt/server/v2"
 
 	"github.com/canonical/telemagent/internal/config"
+	"github.com/canonical/telemagent/internal/snapdclient"
 )
 
 const (
@@ -40,6 +40,7 @@ type Hook struct {
 
 	server *mochi.Server
 	cfg    config.Config
+	snapd  *snapdclient.Client
 
 	// ctx is the root context for the hook's lifecycle. It is cancelled
 	// when the server stops, which tears down the remote broker connection
@@ -79,16 +80,18 @@ func (h *Hook) ID() string {
 
 // Provides indicates which mochi-mqtt hook events this hook handles.
 func (h *Hook) Provides(b byte) bool {
-	return bytes.Contains([]byte{
-		mochi.OnConnectAuthenticate,
+	switch b {
+	case mochi.OnConnectAuthenticate,
 		mochi.OnDisconnect,
 		mochi.OnSubscribe,
 		mochi.OnACLCheck,
 		mochi.OnPublish,
 		mochi.OnPacketEncode,
 		mochi.OnStarted,
-		mochi.OnStopped,
-	}, []byte{b})
+		mochi.OnStopped:
+		return true
+	}
+	return false
 }
 
 // Init initializes the hook by reading the device session macaroon and
@@ -102,6 +105,7 @@ func (h *Hook) Init(cfg any) error {
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.server = opts.Server
 	h.cfg = opts.Cfg
+	h.snapd = snapdclient.Default()
 	h.snapPublishers = make(map[string]string)
 	h.publisherCache = make(map[string]publisherCacheEntry)
 

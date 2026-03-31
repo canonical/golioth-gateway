@@ -25,14 +25,12 @@ func levelFromEnv() slog.Level {
 	}
 }
 
-// updateLoggerAttrs is used for initializing logger and modifying its default attributes.
-func updateLoggerAttrs(groups []string, a slog.Attr) slog.Attr {
-	// replace the time format to use RFC3339
+// replaceAttr customises slog attribute formatting. Timestamps are
+// converted to RFC 3339 strings.
+func replaceAttr(_ []string, a slog.Attr) slog.Attr {
 	if a.Key == slog.TimeKey {
-		t := a.Value.Time()
-		a.Value = slog.StringValue(t.Format(time.RFC3339))
+		a.Value = slog.StringValue(a.Value.Time().Format(time.RFC3339))
 	}
-
 	return a
 }
 
@@ -41,7 +39,7 @@ func updateLoggerAttrs(groups []string, a slog.Attr) slog.Attr {
 func New(w io.Writer) *slog.Logger {
 	opts := &slog.HandlerOptions{
 		Level:       levelFromEnv(),
-		ReplaceAttr: updateLoggerAttrs,
+		ReplaceAttr: replaceAttr,
 	}
 
 	return slog.New(slog.NewJSONHandler(w, opts))
