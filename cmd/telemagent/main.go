@@ -41,21 +41,17 @@ func run(ctx context.Context, w io.Writer) error {
 		return fmt.Errorf("could not initialize server: %w", err)
 	}
 
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- srv.Serve()
-	}()
+	if err := srv.Serve(); err != nil {
+		return fmt.Errorf("could not start server: %w", err)
+	}
+	defer srv.Close()
 
 	logger.Info("telemagent started",
 		"endpoint", cfg.Endpoint,
 		"broker_port", cfg.BrokerPort,
 		"email", cfg.Email)
 
-	select {
-	case err := <-errCh:
-		return fmt.Errorf("could not run server: %w", err)
-	case <-ctx.Done():
-		logger.Info("shutting down")
-		return srv.Close()
-	}
+	<-ctx.Done()
+	logger.Info("shutting down")
+	return nil
 }

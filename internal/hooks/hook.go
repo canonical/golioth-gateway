@@ -106,7 +106,7 @@ func (h *Hook) Init(cfg any) error {
 
 	deviceID, err := snapdclient.GetDeviceID()
 	if err != nil {
-		h.Log.Warn("could not determine device ID", "error", err)
+		return fmt.Errorf("could not determine device ID: %w", err)
 	}
 	h.deviceID = deviceID
 

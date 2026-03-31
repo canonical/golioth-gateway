@@ -31,7 +31,6 @@ type tlsConfig struct {
 	CertFile     string `env:"CERT_FILE"      envDefault:""`
 	KeyFile      string `env:"KEY_FILE"       envDefault:""`
 	ServerCAFile string `env:"SERVER_CA_FILE" envDefault:""`
-	ClientCAFile string `env:"CLIENT_CA_FILE" envDefault:""`
 }
 
 // defaultCertDir returns a writable directory for generated TLS certificates.
@@ -99,31 +98,6 @@ func appendRootCA(cfg *tls.Config, path string) error {
 		return errAppendCA
 	}
 	return nil
-}
-
-// LoadClientTLS returns a TLS configuration for TLS clients (REST endpoints).
-func LoadClientTLS(c *tlsConfig) (*tls.Config, error) {
-	certPool := x509.NewCertPool()
-	rootCA, err := loadCertFile(c.ServerCAFile)
-	if err != nil {
-		return nil, errors.Join(errLoadServerCA, err)
-	}
-
-	certPool.AppendCertsFromPEM(rootCA)
-	return &tls.Config{
-		RootCAs: certPool,
-	}, nil
-}
-
-// SecurityStatus returns a human-readable TLS status string.
-func SecurityStatus(c *tls.Config) string {
-	if c == nil {
-		return "no TLS"
-	}
-	if len(c.Certificates) == 0 {
-		return "no server certificates"
-	}
-	return "TLS"
 }
 
 func loadCertFile(certFile string) ([]byte, error) {
