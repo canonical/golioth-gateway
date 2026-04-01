@@ -6,9 +6,9 @@ description: |
   to a remote Canonical Telemetry broker. It authenticates using the device
   session macaroon from snapd's state.json file.
 
-  This snap requires the system-files interface to read
-  /var/lib/snapd/state.json and the snapd-control interface to query device
-  assertions via the snapd REST API.
+  Connecting snaps must use the Unix domain socket to publish MQTT messages.
+  Telemagent identifies each snap via kernel-verified peer credentials
+  (SO_PEERCRED) and resolves its publisher identity from the snap store.
 
 grade: devel
 confinement: strict
@@ -16,19 +16,27 @@ base: core24
 
 apps:
   telemagent:
-    command: bin/telemagent
+    command: bin/wrapper
     daemon: simple
     plugs:
       - network
       - network-bind
       - system-files
+      - snapd-control
+      - system-observe
 
 plugs:
   system-files:
     interface: system-files
     read:
       - /var/lib/snapd/state.json
-      - /proc
+
+slots:
+  mqtt-socket:
+    interface: content
+    content: mqtt-socket
+    write:
+      - $SNAP_DATA/mqtt-socket
 
 parts:
   telemagent:
@@ -36,3 +44,9 @@ parts:
     source: .
     build-snaps:
       - go/1.25/stable
+
+  wrappers:
+    plugin: dump
+    source: snap/local
+    organize:
+      wrapper: bin/wrapper
