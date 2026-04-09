@@ -128,7 +128,12 @@ func (h *Hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 	}
 
 	if err := h.publishRemote(pk); err != nil {
-		return packets.Packet{}, fmt.Errorf("could not publish to remote broker: %w", err)
+		// Log the error ourselves with just the relevant fields, then
+		// return ErrRejectPacket so mochi does not emit its own noisy
+		// packet dump at ERROR level.
+		h.Log.Error("could not publish to remote broker",
+			"topic", pk.TopicName, "error", err)
+		return packets.Packet{}, packets.ErrRejectPacket
 	}
 
 	// Return ErrRejectPacket so the local server does not deliver the
@@ -186,7 +191,7 @@ func (h *Hook) resolveSubscribeTopic(topic, snapPublisher string) string {
 		return DeniedTopic
 	}
 
-	globalTopic := fmt.Sprintf("/%s/+/%s/%s", h.cfg.Email, snapPublisher, topic)
+	globalTopic := fmt.Sprintf("/%s/+/%s/%s", h.accountNamespace(), snapPublisher, topic)
 	h.Log.Info("converted topic to global namespace", "local", topic, "global", globalTopic)
 	return globalTopic
 }
@@ -209,7 +214,7 @@ func (h *Hook) resolvePublishTopic(topic, snapPublisher string) (string, error) 
 		return "", errors.New("local namespace topic cannot start with $")
 	}
 
-	globalTopic := fmt.Sprintf("/%s/%s/%s/%s", h.cfg.Email, h.deviceID, snapPublisher, topic)
+	globalTopic := fmt.Sprintf("/%s/%s/%s/%s", h.accountNamespace(), h.deviceID, snapPublisher, topic)
 	h.Log.Info("converted publish topic to global namespace",
 		"local", topic, "global", globalTopic, "publisher", snapPublisher)
 	return globalTopic, nil
@@ -253,8 +258,18 @@ func (h *Hook) publishRemote(pk packets.Packet) error {
 	return err
 }
 
+// accountNamespace returns the top-level MQTT topic namespace segment for this
+// device. It uses the TMS account ID when available, falling back to the
+// configured email for environments where device registration is disabled.
+func (h *Hook) accountNamespace() string {
+	if h.cfg.AccountID != "" {
+		return h.cfg.AccountID
+	}
+	return h.cfg.Email
+}
+
 // isAllowedPublishTopic checks whether snapPublisher owns the given global topic.
-// Global topics have the structure: /<email>/<deviceID>/<publisher>/<local...>
+// Global topics have the structure: /<accountNamespace>/<deviceID>/<publisher>/<local...>
 func isAllowedPublishTopic(topic, snapPublisher string) bool {
 	levels := strings.Split(topic, "/")[1:]
 	if len(levels) <= 2 {

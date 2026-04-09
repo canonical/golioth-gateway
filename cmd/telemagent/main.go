@@ -15,6 +15,7 @@ import (
 	"github.com/canonical/telemagent/internal/config"
 	"github.com/canonical/telemagent/internal/logging"
 	"github.com/canonical/telemagent/internal/server"
+	"github.com/canonical/telemagent/internal/tmsclient"
 )
 
 func main() {
@@ -35,6 +36,12 @@ func run(ctx context.Context, w io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("could not load configuration: %w", err)
 	}
+
+	accountID, err := tmsclient.EnsureRegistered(ctx, logger, cfg)
+	if err != nil {
+		return err
+	}
+	cfg.AccountID = accountID
 
 	srv, err := server.New(cfg, logger)
 	if err != nil {

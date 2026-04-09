@@ -19,6 +19,25 @@ type Config struct {
 	TLSConfig   *tls.Config
 	DeviceState DeviceState
 
+	// AccountID is the UUID assigned by the TMS to the user account this
+	// device is registered under. It is used as the top-level namespace
+	// segment in global MQTT topic paths. Populated from disk on startup
+	// (written after the first successful device registration).
+	AccountID string
+
+	// TMSURL is the base URL of the Telemetry Management Service used
+	// for device registration (e.g. "https://tms.example.com").
+	TMSURL string `env:"TMS_URL"`
+
+	// TMSCAFile is the path to a CA certificate file used to verify the
+	// TMS server's TLS certificate. When empty, the system trust store is
+	// used.
+	TMSCAFile string `env:"TMS_CA_FILE"`
+
+	// TMSInsecure disables TLS certificate verification for the TMS
+	// connection. Only use this for development and staging environments.
+	TMSInsecure bool `env:"TMS_INSECURE" envDefault:"false"`
+
 	// QoS is the MQTT quality-of-service level used when publishing and
 	// subscribing on the remote broker. Valid values: 0, 1, 2.
 	// Default is 1 (at-least-once), suitable for telemetry data.
@@ -56,6 +75,12 @@ func Load() (Config, error) {
 	c.DeviceState = device
 	c.Email = cmp.Or(c.Email, device.Brand)
 	c.SocketPath = cmp.Or(c.SocketPath, defaultSocketPath())
+
+	accountID, err := readAccountID("")
+	if err != nil {
+		return Config{}, err
+	}
+	c.AccountID = accountID
 
 	tlsCfg, err := loadTLS(opts)
 	if err != nil {
