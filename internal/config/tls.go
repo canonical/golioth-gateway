@@ -42,6 +42,12 @@ func defaultCertDir() string {
 	return "/etc/ssl/telemagent"
 }
 
+// needsCertGeneration reports whether any of the TLS file paths are unset,
+// meaning self-signed certificates must be generated.
+func (c *tlsConfig) needsCertGeneration() bool {
+	return c.CertFile == "" || c.KeyFile == "" || c.ServerCAFile == ""
+}
+
 // loadTLS parses TLS-related environment variables and returns a *tls.Config
 // for the local MQTT server. When no cert/key pair is configured, self-signed
 // certificates are generated automatically.
@@ -51,7 +57,7 @@ func loadTLS(opts env.Options) (*tls.Config, error) {
 		return nil, err
 	}
 
-	if c.CertFile == "" || c.KeyFile == "" || c.ServerCAFile == "" {
+	if c.needsCertGeneration() {
 		certDir := cmp.Or(c.CertDir, defaultCertDir())
 
 		certFile, caFile, keyFile, err := generateCertificates(certDir)
@@ -127,6 +133,100 @@ func certsValid(certPath, keyPath string) bool {
 	return time.Now().Before(cert.NotAfter)
 }
 
+// caBundle holds the CA private key and certificate data needed to sign
+// server certificates.
+type caBundle struct {
+	key      *rsa.PrivateKey
+	template x509.Certificate
+	pem      []byte
+}
+
+// generateCACert creates a self-signed CA key and certificate.
+func generateCACert() (*caBundle, error) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, fmt.Errorf("generating CA key: %w", err)
+	}
+
+	template := x509.Certificate{
+		SerialNumber: big.NewInt(2025),
+		Subject: pkix.Name{
+			Organization: []string{"Local CA"},
+			CommonName:   "Local MQTT Root CA",
+		},
+		NotBefore:             time.Now(),
+		NotAfter:              time.Now().AddDate(10, 0, 0),
+		IsCA:                  true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+	}
+
+	certBytes, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
+	if err != nil {
+		return nil, fmt.Errorf("creating CA certificate: %w", err)
+	}
+
+	var pemBuf bytes.Buffer
+	if err := pem.Encode(&pemBuf, &pem.Block{Type: "CERTIFICATE", Bytes: certBytes}); err != nil {
+		return nil, fmt.Errorf("encoding CA cert PEM: %w", err)
+	}
+
+	return &caBundle{key: key, template: template, pem: pemBuf.Bytes()}, nil
+}
+
+// generateServerCert creates a server certificate signed by the given CA.
+func generateServerCert(ca *caBundle) (certPEM, keyPEM []byte, err error) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, nil, fmt.Errorf("generating server key: %w", err)
+	}
+
+	template := x509.Certificate{
+		SerialNumber: big.NewInt(2048),
+		Subject: pkix.Name{
+			Organization: []string{"telemagent"},
+			CommonName:   "localhost",
+		},
+		NotBefore:   time.Now(),
+		NotAfter:    time.Now().AddDate(1, 0, 0),
+		KeyUsage:    x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:    []string{"localhost"},
+	}
+
+	certBytes, err := x509.CreateCertificate(rand.Reader, &template, &ca.template, &key.PublicKey, ca.key)
+	if err != nil {
+		return nil, nil, fmt.Errorf("creating server certificate: %w", err)
+	}
+
+	var certBuf bytes.Buffer
+	if err := pem.Encode(&certBuf, &pem.Block{Type: "CERTIFICATE", Bytes: certBytes}); err != nil {
+		return nil, nil, fmt.Errorf("encoding server cert PEM: %w", err)
+	}
+
+	var keyBuf bytes.Buffer
+	if err := pem.Encode(&keyBuf, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}); err != nil {
+		return nil, nil, fmt.Errorf("encoding server key PEM: %w", err)
+	}
+
+	return certBuf.Bytes(), keyBuf.Bytes(), nil
+}
+
+// writeCertFiles writes the CA, server cert, and server key PEM data to disk.
+func writeCertFiles(caPath, certPath, keyPath string, caPEM, certPEM, keyPEM []byte) error {
+	if err := os.WriteFile(caPath, caPEM, 0644); err != nil {
+		return fmt.Errorf("writing CA cert: %w", err)
+	}
+	if err := os.WriteFile(certPath, certPEM, 0644); err != nil {
+		return fmt.Errorf("writing server cert: %w", err)
+	}
+	if err := os.WriteFile(keyPath, keyPEM, 0600); err != nil {
+		return fmt.Errorf("writing server key: %w", err)
+	}
+	return nil
+}
+
 // generateCertificates creates a self-signed CA and server certificate pair
 // in outDir and returns the paths to cert, CA, and key files. If valid
 // certificates already exist the existing paths are returned without
@@ -144,76 +244,18 @@ func generateCertificates(outDir string) (string, string, string, error) {
 		return "", "", "", fmt.Errorf("creating cert directory: %w", err)
 	}
 
-	caKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	ca, err := generateCACert()
 	if err != nil {
-		return "", "", "", fmt.Errorf("generating CA key: %w", err)
+		return "", "", "", err
 	}
 
-	caTemplate := x509.Certificate{
-		SerialNumber: big.NewInt(2025),
-		Subject: pkix.Name{
-			Organization: []string{"Local CA"},
-			CommonName:   "Local MQTT Root CA",
-		},
-		NotBefore:             time.Now(),
-		NotAfter:              time.Now().AddDate(10, 0, 0),
-		IsCA:                  true,
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
-	}
-
-	caCertBytes, err := x509.CreateCertificate(rand.Reader, &caTemplate, &caTemplate, &caKey.PublicKey, caKey)
+	certPEM, keyPEM, err := generateServerCert(ca)
 	if err != nil {
-		return "", "", "", fmt.Errorf("creating CA certificate: %w", err)
+		return "", "", "", err
 	}
 
-	var caCertPEM bytes.Buffer
-	if err := pem.Encode(&caCertPEM, &pem.Block{Type: "CERTIFICATE", Bytes: caCertBytes}); err != nil {
-		return "", "", "", fmt.Errorf("encoding CA cert PEM: %w", err)
-	}
-
-	serverKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		return "", "", "", fmt.Errorf("generating server key: %w", err)
-	}
-
-	serverTemplate := x509.Certificate{
-		SerialNumber: big.NewInt(2048),
-		Subject: pkix.Name{
-			Organization: []string{"telemagent"},
-			CommonName:   "localhost",
-		},
-		NotBefore:   time.Now(),
-		NotAfter:    time.Now().AddDate(1, 0, 0),
-		KeyUsage:    x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames:    []string{"localhost"},
-	}
-
-	serverCertBytes, err := x509.CreateCertificate(rand.Reader, &serverTemplate, &caTemplate, &serverKey.PublicKey, caKey)
-	if err != nil {
-		return "", "", "", fmt.Errorf("creating server certificate: %w", err)
-	}
-
-	var serverCertPEM bytes.Buffer
-	if err := pem.Encode(&serverCertPEM, &pem.Block{Type: "CERTIFICATE", Bytes: serverCertBytes}); err != nil {
-		return "", "", "", fmt.Errorf("encoding server cert PEM: %w", err)
-	}
-
-	var serverKeyPEM bytes.Buffer
-	if err := pem.Encode(&serverKeyPEM, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(serverKey)}); err != nil {
-		return "", "", "", fmt.Errorf("encoding server key PEM: %w", err)
-	}
-
-	if err := os.WriteFile(caPath, caCertPEM.Bytes(), 0644); err != nil {
-		return "", "", "", fmt.Errorf("writing CA cert: %w", err)
-	}
-	if err := os.WriteFile(certPath, serverCertPEM.Bytes(), 0644); err != nil {
-		return "", "", "", fmt.Errorf("writing server cert: %w", err)
-	}
-	if err := os.WriteFile(keyPath, serverKeyPEM.Bytes(), 0600); err != nil {
-		return "", "", "", fmt.Errorf("writing server key: %w", err)
+	if err := writeCertFiles(caPath, certPath, keyPath, ca.pem, certPEM, keyPEM); err != nil {
+		return "", "", "", err
 	}
 
 	return certPath, caPath, keyPath, nil

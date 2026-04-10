@@ -105,21 +105,25 @@ type SnapPublisher struct {
 	Username string `json:"username"`
 }
 
-// FindSnap looks up a snap by name. It first queries the local snapd daemon
-// for installed snap info (/v2/snaps/<name>), falling back to the store
-// search (/v2/find?name=<name>) when the snap is not installed locally.
-func (c *Client) FindSnap(name string) (*SnapInfo, error) {
-	// Try local installed snap first.
+// findInstalledSnap looks up a locally installed snap by name.
+func (c *Client) findInstalledSnap(name string) (*SnapInfo, error) {
 	raw, err := c.doGet("/v2/snaps/" + name)
-	if err == nil {
-		var info SnapInfo
-		if err := json.Unmarshal(raw, &info); err == nil && info.Name != "" {
-			return &info, nil
-		}
+	if err != nil {
+		return nil, err
 	}
+	var info SnapInfo
+	if err := json.Unmarshal(raw, &info); err != nil {
+		return nil, err
+	}
+	if info.Name == "" {
+		return nil, fmt.Errorf("empty snap name in response for %q", name)
+	}
+	return &info, nil
+}
 
-	// Fall back to store search.
-	raw, err = c.doGet("/v2/find?name=" + name)
+// findStoreSnap searches the snap store for a snap by name.
+func (c *Client) findStoreSnap(name string) (*SnapInfo, error) {
+	raw, err := c.doGet("/v2/find?name=" + name)
 	if err != nil {
 		return nil, fmt.Errorf("snap %q not found locally or in store: %w", name, err)
 	}
@@ -134,6 +138,17 @@ func (c *Client) FindSnap(name string) (*SnapInfo, error) {
 	}
 
 	return &results[0], nil
+}
+
+// FindSnap looks up a snap by name. It first queries the local snapd daemon
+// for installed snap info (/v2/snaps/<name>), falling back to the store
+// search (/v2/find?name=<name>) when the snap is not installed locally.
+func (c *Client) FindSnap(name string) (*SnapInfo, error) {
+	info, err := c.findInstalledSnap(name)
+	if err == nil {
+		return info, nil
+	}
+	return c.findStoreSnap(name)
 }
 
 // Assertion is a parsed snap assertion with string headers.

@@ -82,6 +82,26 @@ type RegistrationResponse struct {
 	StartTime string `json:"start-time"`
 }
 
+// decodeRegisterResponse interprets the TMS HTTP response for a registration
+// request.
+func decodeRegisterResponse(statusCode int, body []byte) (*RegistrationResponse, error) {
+	switch statusCode {
+	case http.StatusOK:
+		var res RegistrationResponse
+		if err := json.Unmarshal(body, &res); err != nil {
+			return nil, fmt.Errorf("decoding registration response: %w", err)
+		}
+		return &res, nil
+
+	case http.StatusConflict:
+		// Device is already registered — not an error.
+		return nil, nil
+
+	default:
+		return nil, fmt.Errorf("TMS returned status %d: %s", statusCode, string(body))
+	}
+}
+
 // Register associates a device with a user account on the TMS. The macaroon
 // is the device session macaroon obtained from snapd, and email identifies the
 // user account.
@@ -114,21 +134,7 @@ func (c *Client) Register(ctx context.Context, macaroon, email string) (*Registr
 		return nil, fmt.Errorf("reading registration response: %w", err)
 	}
 
-	switch resp.StatusCode {
-	case http.StatusOK:
-		var res RegistrationResponse
-		if err := json.Unmarshal(body, &res); err != nil {
-			return nil, fmt.Errorf("decoding registration response: %w", err)
-		}
-		return &res, nil
-
-	case http.StatusConflict:
-		// Device is already registered — not an error.
-		return nil, nil
-
-	default:
-		return nil, fmt.Errorf("TMS returned status %d: %s", resp.StatusCode, string(body))
-	}
+	return decodeRegisterResponse(resp.StatusCode, body)
 }
 
 // RegisterDevice registers the device with the TMS and returns the account ID
@@ -159,6 +165,17 @@ func (c *Client) RegisterDevice(ctx context.Context, logger *slog.Logger, macaro
 	return res.AccountID, nil
 }
 
+// persistAccountID saves the account ID to disk if it differs from the
+// existing value and is non-empty.
+func persistAccountID(logger *slog.Logger, newID, existingID string) {
+	if newID == "" || newID == existingID {
+		return
+	}
+	if err := config.SaveAccountID(newID); err != nil {
+		logger.Warn("failed to persist account ID", "error", err)
+	}
+}
+
 // EnsureRegistered creates a TMS client, registers the device, persists any
 // newly assigned account ID, and returns the account ID to use. It is
 // intended to be called once at startup and encapsulates all registration
@@ -185,11 +202,7 @@ func EnsureRegistered(ctx context.Context, logger *slog.Logger, cfg config.Confi
 		return "", fmt.Errorf("device registration failed: %w", err)
 	}
 
-	if accountID != cfg.AccountID && accountID != "" {
-		if err := config.SaveAccountID(accountID); err != nil {
-			logger.Warn("failed to persist account ID", "error", err)
-		}
-	}
+	persistAccountID(logger, accountID, cfg.AccountID)
 
 	return accountID, nil
 }

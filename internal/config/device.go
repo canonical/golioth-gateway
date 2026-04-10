@@ -33,6 +33,17 @@ func (d DeviceState) ID() string {
 	return d.Serial + "." + d.Model + "." + d.Brand
 }
 
+// validate checks that all required device fields are present.
+func (d DeviceState) validate() error {
+	if d.Macaroon == "" {
+		return errors.New("no device session macaroon found in state file")
+	}
+	if d.Serial == "" || d.Model == "" || d.Brand == "" {
+		return errors.New("incomplete device identity in state file")
+	}
+	return nil
+}
+
 // readDeviceState reads the device identity and session macaroon from
 // snapd's state.json at the given path. If path is empty, defaultStatePath
 // is used.
@@ -52,11 +63,8 @@ func readDeviceState(path string) (DeviceState, error) {
 	}
 
 	device := state.Data.Auth.Device
-	if device.Macaroon == "" {
-		return DeviceState{}, errors.New("no device session macaroon found in state file")
-	}
-	if device.Serial == "" || device.Model == "" || device.Brand == "" {
-		return DeviceState{}, errors.New("incomplete device identity in state file")
+	if err := device.validate(); err != nil {
+		return DeviceState{}, err
 	}
 
 	return device, nil
