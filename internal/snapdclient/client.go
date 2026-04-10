@@ -52,6 +52,13 @@ func New() *Client {
 	}
 }
 
+// NewWithHTTPClient returns a Client that uses the provided http.Client.
+// This is intended for testing from other packages that need to inject
+// fake HTTP responses.
+func NewWithHTTPClient(c *http.Client) *Client {
+	return &Client{httpClient: c}
+}
+
 // snapdResponse is the envelope returned by all /v2/ endpoints.
 type snapdResponse struct {
 	Type       string          `json:"type"`
@@ -67,7 +74,7 @@ func (c *Client) doGet(path string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("snapd request %s: %w", path, err)
 	}
-	defer resp.Body.Close()
+	defer resp.Body.Close() //nolint:errcheck
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -152,7 +159,7 @@ func (c *Client) KnownAssertions(assertionType string, headers map[string]string
 	if err != nil {
 		return nil, fmt.Errorf("snapd assertions request %s: %w", reqPath, err)
 	}
-	defer resp.Body.Close()
+	defer resp.Body.Close() //nolint:errcheck
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

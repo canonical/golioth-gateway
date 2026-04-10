@@ -51,7 +51,7 @@ func run(ctx context.Context, w io.Writer) error {
 	if err := srv.Serve(); err != nil {
 		return fmt.Errorf("could not start server: %w", err)
 	}
-	defer srv.Close()
+	defer srv.Close() //nolint:errcheck
 
 	logger.Info("telemagent started",
 		"endpoint", cfg.Endpoint,

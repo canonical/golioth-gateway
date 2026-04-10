@@ -18,6 +18,7 @@ import (
 	mochi "github.com/mochi-mqtt/server/v2"
 
 	"github.com/canonical/telemagent/internal/config"
+	"github.com/canonical/telemagent/internal/peercred"
 	"github.com/canonical/telemagent/internal/snapdclient"
 )
 
@@ -65,6 +66,10 @@ type Hook struct {
 	// publisherCache caches publisher identity lookups with TTL.
 	publisherCacheMu sync.RWMutex
 	publisherCache   map[string]publisherCacheEntry
+
+	// snapNameFn resolves a PID to a snap name. Defaults to peercred.SnapName;
+	// overridden in tests to bypass /proc lookup.
+	snapNameFn func(pid int32) (string, error)
 }
 
 // publisherCacheEntry holds a cached result from a publisher identity lookup.
@@ -108,6 +113,7 @@ func (h *Hook) Init(cfg any) error {
 	h.snapd = snapdclient.Default()
 	h.snapPublishers = make(map[string]string)
 	h.publisherCache = make(map[string]publisherCacheEntry)
+	h.snapNameFn = peercred.SnapName
 
 	device := opts.Cfg.DeviceState
 	h.deviceID = device.ID()

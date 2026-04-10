@@ -107,7 +107,7 @@ func (c *Client) Register(ctx context.Context, macaroon, email string) (*Registr
 	if err != nil {
 		return nil, fmt.Errorf("sending registration request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer resp.Body.Close() //nolint:errcheck
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

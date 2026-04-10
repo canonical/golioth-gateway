@@ -34,6 +34,10 @@ logs:
 restart:
     sudo snap restart telemagent
 
+lint:
+    go fmt ./...
+    golangci-lint run
+
 run-local:
     sudo mkdir -p /run/telemagent
     sudo env $(grep -v '^#' .env | xargs) go run ./cmd/telemagent/

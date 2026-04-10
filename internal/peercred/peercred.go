@@ -61,7 +61,7 @@ func SnapName(pid int32) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("peercred: open %s: %w", path, err)
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck
 
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {

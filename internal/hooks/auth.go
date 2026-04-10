@@ -24,7 +24,7 @@ func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 		return false
 	}
 
-	snapName, err := peercred.SnapName(cred.PID)
+	snapName, err := h.snapNameFn(cred.PID)
 	if err != nil {
 		h.Log.Error("connection rejected: could not resolve snap name from PID",
 			"pid", cred.PID, "error", err)

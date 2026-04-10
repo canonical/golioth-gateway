@@ -8,7 +8,7 @@ import (
 )
 
 // defaultStatePath is the default location of snapd's state file.
-const defaultStatePath = "/var/lib/snapd/state.json"
+var defaultStatePath = "/var/lib/snapd/state.json"
 
 // DeviceState holds the device identity and session macaroon read from
 // snapd's state.json file.
