@@ -1,6 +1,6 @@
 module github.com/canonical/telemagent
 
-go 1.25.0
+go 1.25.9
 
 require (
 	github.com/caarlos0/env/v11 v11.4.0

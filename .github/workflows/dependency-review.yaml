@@ -1,0 +1,10 @@
+name: Dependency Review
+
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  dependency-review:
+    uses: canonical/telemetry-cicd-workflows/.github/workflows/dependency_review.yaml@main
