@@ -68,7 +68,7 @@ func (h *Hook) newRemoteClientConfig(brokerURL *url.URL, deviceMacaroon string) 
 			},
 			OnPublishReceived: []func(paho.PublishReceived) (bool, error){
 				func(pr paho.PublishReceived) (bool, error) {
-					if err := h.server.Publish(pr.Packet.Topic, pr.Packet.Payload, pr.Packet.Retain, pr.Packet.QoS); err != nil {
+					if err := h.injectPublish(pr.Packet); err != nil {
 						return false, err
 					}
 					h.Log.Info("forwarded message from remote broker to local subscribers", "topic", pr.Packet.Topic)
@@ -244,18 +244,91 @@ func (h *Hook) subscribeRemote(topic string) error {
 
 // publishRemote forwards a packet to the remote broker using the configured
 // QoS level. A timeout prevents indefinite blocking when the remote broker is
-// unreachable.
+// unreachable. MQTT 5.0 properties (ResponseTopic, CorrelationData, etc.) are
+// forwarded so that request/response flows work end-to-end.
 func (h *Hook) publishRemote(pk packets.Packet) error {
 	ctx, cancel := context.WithTimeout(h.ctx, publishTimeout)
 	defer cancel()
 
-	_, err := h.mqttClient.Publish(ctx, &paho.Publish{
+	pub := &paho.Publish{
 		QoS:     h.cfg.QoS,
 		Topic:   pk.TopicName,
 		Payload: pk.Payload,
 		Retain:  pk.FixedHeader.Retain,
-	})
+	}
+	pub.Properties = mochiPropsToPaho(pk.Properties)
+
+	_, err := h.mqttClient.Publish(ctx, pub)
 	return err
+}
+
+// injectPublish forwards a paho Publish into the local mochi broker,
+// preserving MQTT 5.0 properties.
+func (h *Hook) injectPublish(pub *paho.Publish) error {
+	cl, ok := h.server.Clients.Get(mochi.InlineClientId)
+	if !ok {
+		return errors.New("inline client not available")
+	}
+
+	pk := packets.Packet{
+		FixedHeader: packets.FixedHeader{
+			Type:   packets.Publish,
+			Qos:    pub.QoS,
+			Retain: pub.Retain,
+		},
+		TopicName:  pub.Topic,
+		Payload:    pub.Payload,
+		PacketID:   uint16(pub.QoS),
+		Properties: pahoPropToMochi(pub.Properties),
+	}
+
+	return h.server.InjectPacket(cl, pk)
+}
+
+// mochiPropsToPaho converts mochi packet properties to paho publish
+// properties.
+func mochiPropsToPaho(mp packets.Properties) *paho.PublishProperties {
+	pp := &paho.PublishProperties{
+		ResponseTopic:   mp.ResponseTopic,
+		CorrelationData: mp.CorrelationData,
+		ContentType:     mp.ContentType,
+	}
+	if mp.PayloadFormatFlag {
+		pf := mp.PayloadFormat
+		pp.PayloadFormat = &pf
+	}
+	if mp.MessageExpiryInterval > 0 {
+		me := mp.MessageExpiryInterval
+		pp.MessageExpiry = &me
+	}
+	for _, u := range mp.User {
+		pp.User = append(pp.User, paho.UserProperty{Key: u.Key, Value: u.Val})
+	}
+	return pp
+}
+
+// pahoPropToMochi converts paho publish properties to mochi packet
+// properties.
+func pahoPropToMochi(pp *paho.PublishProperties) packets.Properties {
+	if pp == nil {
+		return packets.Properties{}
+	}
+	mp := packets.Properties{
+		ResponseTopic:   pp.ResponseTopic,
+		CorrelationData: pp.CorrelationData,
+		ContentType:     pp.ContentType,
+	}
+	if pp.PayloadFormat != nil {
+		mp.PayloadFormat = *pp.PayloadFormat
+		mp.PayloadFormatFlag = true
+	}
+	if pp.MessageExpiry != nil {
+		mp.MessageExpiryInterval = *pp.MessageExpiry
+	}
+	for _, u := range pp.User {
+		mp.User = append(mp.User, packets.UserProperty{Key: u.Key, Val: u.Value})
+	}
+	return mp
 }
 
 // accountNamespace returns the top-level MQTT topic namespace segment for this

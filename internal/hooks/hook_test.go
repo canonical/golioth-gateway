@@ -741,6 +741,10 @@ func TestNewRemoteClientConfig(t *testing.T) {
 			Packet: &paho.Publish{
 				Topic:   "test/topic",
 				Payload: []byte("hello"),
+				Properties: &paho.PublishProperties{
+					ResponseTopic:   "reply/topic",
+					CorrelationData: []byte("req-123"),
+				},
 			},
 		})
 		if err != nil {
@@ -762,6 +766,83 @@ func TestNewRemoteClientConfig(t *testing.T) {
 		})
 		if err == nil {
 			t.Fatal("expected error when InlineClient not enabled")
+		}
+	})
+}
+
+func TestMochiPropsToPaho(t *testing.T) {
+	pf := byte(1)
+	mp := packets.Properties{
+		ResponseTopic:         "reply/topic",
+		CorrelationData:       []byte("req-123"),
+		ContentType:           "application/json",
+		PayloadFormat:         1,
+		PayloadFormatFlag:     true,
+		MessageExpiryInterval: 60,
+		User: []packets.UserProperty{
+			{Key: "k1", Val: "v1"},
+		},
+	}
+	pp := mochiPropsToPaho(mp)
+
+	if pp.ResponseTopic != "reply/topic" {
+		t.Fatalf("ResponseTopic = %q", pp.ResponseTopic)
+	}
+	if string(pp.CorrelationData) != "req-123" {
+		t.Fatalf("CorrelationData = %q", pp.CorrelationData)
+	}
+	if pp.ContentType != "application/json" {
+		t.Fatalf("ContentType = %q", pp.ContentType)
+	}
+	if pp.PayloadFormat == nil || *pp.PayloadFormat != pf {
+		t.Fatalf("PayloadFormat = %v", pp.PayloadFormat)
+	}
+	if pp.MessageExpiry == nil || *pp.MessageExpiry != 60 {
+		t.Fatalf("MessageExpiry = %v", pp.MessageExpiry)
+	}
+	if len(pp.User) != 1 || pp.User[0].Key != "k1" || pp.User[0].Value != "v1" {
+		t.Fatalf("User = %v", pp.User)
+	}
+}
+
+func TestPahoPropToMochi(t *testing.T) {
+	t.Run("nil properties", func(t *testing.T) {
+		mp := pahoPropToMochi(nil)
+		if mp.ResponseTopic != "" {
+			t.Fatal("expected empty ResponseTopic")
+		}
+	})
+
+	t.Run("full properties", func(t *testing.T) {
+		pf := byte(1)
+		me := uint32(60)
+		pp := &paho.PublishProperties{
+			ResponseTopic:   "reply/topic",
+			CorrelationData: []byte("req-123"),
+			ContentType:     "application/json",
+			PayloadFormat:   &pf,
+			MessageExpiry:   &me,
+			User:            paho.UserProperties{{Key: "k1", Value: "v1"}},
+		}
+		mp := pahoPropToMochi(pp)
+
+		if mp.ResponseTopic != "reply/topic" {
+			t.Fatalf("ResponseTopic = %q", mp.ResponseTopic)
+		}
+		if string(mp.CorrelationData) != "req-123" {
+			t.Fatalf("CorrelationData = %q", mp.CorrelationData)
+		}
+		if mp.ContentType != "application/json" {
+			t.Fatalf("ContentType = %q", mp.ContentType)
+		}
+		if !mp.PayloadFormatFlag || mp.PayloadFormat != 1 {
+			t.Fatalf("PayloadFormat = %d, flag = %v", mp.PayloadFormat, mp.PayloadFormatFlag)
+		}
+		if mp.MessageExpiryInterval != 60 {
+			t.Fatalf("MessageExpiryInterval = %d", mp.MessageExpiryInterval)
+		}
+		if len(mp.User) != 1 || mp.User[0].Key != "k1" || mp.User[0].Val != "v1" {
+			t.Fatalf("User = %v", mp.User)
 		}
 	})
 }

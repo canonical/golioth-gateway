@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/canonical/mqtt.golang/autopaho"
-	"github.com/canonical/mqtt.golang/paho"
 	mochi "github.com/mochi-mqtt/server/v2"
 
 	"github.com/canonical/telemagent/internal/config"
@@ -56,7 +55,6 @@ type Hook struct {
 	// Remote broker connection state.
 	mqttConfig autopaho.ClientConfig
 	mqttClient *autopaho.ConnectionManager
-	router     paho.Router
 
 	// snapPublishers caches the publisher string keyed by mochi client ID.
 	// Populated during OnConnectAuthenticate, read by other hooks.
@@ -127,7 +125,6 @@ func (h *Hook) Init(cfg any) error {
 		return fmt.Errorf("could not parse broker endpoint: %w", err)
 	}
 
-	h.router = paho.NewStandardRouter()
 	h.mqttConfig = h.newRemoteClientConfig(brokerURL, device.Macaroon)
 
 	return nil
