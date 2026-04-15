@@ -294,12 +294,10 @@ func mochiPropsToPaho(mp packets.Properties) *paho.PublishProperties {
 		ContentType:     mp.ContentType,
 	}
 	if mp.PayloadFormatFlag {
-		pf := mp.PayloadFormat
-		pp.PayloadFormat = &pf
+		pp.PayloadFormat = new(mp.PayloadFormat)
 	}
 	if mp.MessageExpiryInterval > 0 {
-		me := mp.MessageExpiryInterval
-		pp.MessageExpiry = &me
+		pp.MessageExpiry = new(mp.MessageExpiryInterval)
 	}
 	for _, u := range mp.User {
 		pp.User = append(pp.User, paho.UserProperty{Key: u.Key, Value: u.Val})

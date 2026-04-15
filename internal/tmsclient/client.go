@@ -94,8 +94,13 @@ func decodeRegisterResponse(statusCode int, body []byte) (*RegistrationResponse,
 		return &res, nil
 
 	case http.StatusConflict:
-		// Device is already registered — not an error.
-		return nil, nil
+		// Device is already registered — not an error. Parse the response
+		// to extract the account ID assigned during the original registration.
+		var res RegistrationResponse
+		if err := json.Unmarshal(body, &res); err != nil {
+			return nil, fmt.Errorf("decoding conflict response: %w", err)
+		}
+		return &res, nil
 
 	default:
 		return nil, fmt.Errorf("TMS returned status %d: %s", statusCode, string(body))
@@ -139,7 +144,7 @@ func (c *Client) Register(ctx context.Context, macaroon, email string) (*Registr
 
 // RegisterDevice registers the device with the TMS and returns the account ID
 // assigned by the TMS. When the device was already registered (409 Conflict)
-// the existing accountID is returned unchanged and err is nil. The caller is
+// the account ID from the TMS response is returned. The caller is
 // responsible for persisting a newly returned account ID.
 func (c *Client) RegisterDevice(ctx context.Context, logger *slog.Logger, macaroon, email, existingAccountID string) (string, error) {
 	logger.Info("registering device with TMS",
@@ -149,13 +154,6 @@ func (c *Client) RegisterDevice(ctx context.Context, logger *slog.Logger, macaro
 	res, err := c.Register(ctx, macaroon, email)
 	if err != nil {
 		return "", err
-	}
-
-	if res == nil {
-		// 409: device was already registered in a previous run.
-		logger.Info("device already registered with TMS",
-			"account_id", existingAccountID)
-		return existingAccountID, nil
 	}
 
 	logger.Info("device registered with TMS",

@@ -13,6 +13,6 @@ jobs:
     uses: canonical/telemetry-cicd-workflows/.github/workflows/static-analysis-go.yaml@main
     with:
       tiobe-project-name: ${{ github.event.repository.name }}
-      go-version: 1.25.x
+      go-version: 1.26.x
       coverage-directory: .coverage
     secrets: inherit

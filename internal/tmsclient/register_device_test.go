@@ -26,7 +26,7 @@ func TestRegisterDevice(t *testing.T) {
 		wantErr    bool
 	}{
 		{"new device", http.StatusOK, `{"device-id":"d","account-id":"new-acct"}`, "", "new-acct", false},
-		{"already registered", http.StatusConflict, `{"error":"exists"}`, "existing-acct", "existing-acct", false},
+		{"already registered", http.StatusConflict, `{"error":"already exists","device-id":"d","account-id":"conflict-acct"}`, "existing-acct", "conflict-acct", false},
 		{"server error", http.StatusInternalServerError, `{"error":"db"}`, "", "", true},
 	}
 	for _, tt := range tests {
@@ -82,11 +82,11 @@ func TestEnsureRegistered(t *testing.T) {
 		}
 	})
 
-	t.Run("conflict preserves existing ID", func(t *testing.T) {
-		srv := tmsStatusServer(t, http.StatusConflict, `{"error":"exists"}`)
+	t.Run("conflict returns account ID from TMS", func(t *testing.T) {
+		srv := tmsStatusServer(t, http.StatusConflict, `{"error":"already exists","device-id":"d","account-id":"tms-acct"}`)
 		cfg := config.Config{TMSURL: srv.URL, AccountID: "pre-existing", Email: "e@x.com"}
 		got, err := tmsclient.EnsureRegistered(context.Background(), slog.Default(), cfg)
-		if err != nil || got != "pre-existing" {
+		if err != nil || got != "tms-acct" {
 			t.Fatalf("got %q, err %v", got, err)
 		}
 	})

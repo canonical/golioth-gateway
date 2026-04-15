@@ -1,9 +1,11 @@
 #!/bin/sh
 # configure hook — called by snapd whenever `snap set telemagent ...` is run.
 # Supported keys:
-#   mqtt-endpoint   MQTT broker URL  (default mqtt://localhost:1883)
-#   mqtt-email      Account e-mail used as the global topic namespace root
-#   mqtt-qos        MQTT quality-of-service level (0, 1, or 2; default 1)
+#   mqtt-endpoint      MQTT broker URL  (default mqtt://localhost:1883)
+#   mqtt-email         Account e-mail used as the global topic namespace root
+#   mqtt-qos           MQTT quality-of-service level (0, 1, or 2; default 1)
+#   mqtt-tms-url       TMS base URL for device registration
+#   mqtt-tms-insecure  Skip TLS verification for TMS (true/false; default false)
 #
 # Values are written to $SNAP_DATA/.env and the service is restarted
 # so that changes take effect immediately.
@@ -14,11 +16,15 @@ ENVFILE="$SNAP_DATA/.env"
 endpoint=$(snapctl get mqtt-endpoint)
 email=$(snapctl get mqtt-email)
 qos=$(snapctl get mqtt-qos)
+tms_url=$(snapctl get mqtt-tms-url)
+tms_insecure=$(snapctl get mqtt-tms-insecure)
 
 {
-    [ -n "$endpoint" ] && printf 'MQTT_ENDPOINT=%s\n' "$endpoint"
-    [ -n "$email" ]    && printf 'MQTT_EMAIL=%s\n'    "$email"
-    [ -n "$qos" ]      && printf 'MQTT_QOS=%s\n'      "$qos"
+    [ -n "$endpoint" ]     && printf 'MQTT_ENDPOINT=%s\n'     "$endpoint"
+    [ -n "$email" ]        && printf 'MQTT_EMAIL=%s\n'        "$email"
+    [ -n "$qos" ]          && printf 'MQTT_QOS=%s\n'          "$qos"
+    [ -n "$tms_url" ]      && printf 'MQTT_TMS_URL=%s\n'      "$tms_url"
+    [ -n "$tms_insecure" ] && printf 'MQTT_TMS_INSECURE=%s\n' "$tms_insecure"
 } > "$ENVFILE"
 
 snapctl restart telemagent

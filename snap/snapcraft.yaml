@@ -1,5 +1,5 @@
 name: telemagent
-version: '0.1'
+version: '0.1.3'
 summary: Telemetry agent for Ubuntu devices
 description: |
   Telemagent bridges local MQTT traffic from snaps
@@ -43,7 +43,7 @@ parts:
     plugin: go
     source: .
     build-snaps:
-      - go/1.25/stable
+      - go/1.26/stable
 
   wrappers:
     plugin: dump

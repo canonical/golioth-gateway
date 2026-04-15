@@ -133,7 +133,7 @@ func TestRegister(t *testing.T) {
 		wantNil bool
 		wantErr bool
 	}{
-		{"conflict returns nil", http.StatusConflict, `{"error":"exists"}`, true, false},
+		{"conflict returns parsed response", http.StatusConflict, `{"error":"already exists","device-id":"d","account-id":"acct-123"}`, false, false},
 		{"server error", http.StatusInternalServerError, `{"error":"db"}`, false, true},
 		{"malformed JSON", http.StatusOK, "not json", false, true},
 	}

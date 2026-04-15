@@ -771,7 +771,6 @@ func TestNewRemoteClientConfig(t *testing.T) {
 }
 
 func TestMochiPropsToPaho(t *testing.T) {
-	pf := byte(1)
 	mp := packets.Properties{
 		ResponseTopic:         "reply/topic",
 		CorrelationData:       []byte("req-123"),
@@ -794,7 +793,7 @@ func TestMochiPropsToPaho(t *testing.T) {
 	if pp.ContentType != "application/json" {
 		t.Fatalf("ContentType = %q", pp.ContentType)
 	}
-	if pp.PayloadFormat == nil || *pp.PayloadFormat != pf {
+	if pp.PayloadFormat == nil || *pp.PayloadFormat != 1 {
 		t.Fatalf("PayloadFormat = %v", pp.PayloadFormat)
 	}
 	if pp.MessageExpiry == nil || *pp.MessageExpiry != 60 {
@@ -814,14 +813,12 @@ func TestPahoPropToMochi(t *testing.T) {
 	})
 
 	t.Run("full properties", func(t *testing.T) {
-		pf := byte(1)
-		me := uint32(60)
 		pp := &paho.PublishProperties{
 			ResponseTopic:   "reply/topic",
 			CorrelationData: []byte("req-123"),
 			ContentType:     "application/json",
-			PayloadFormat:   &pf,
-			MessageExpiry:   &me,
+			PayloadFormat:   new(byte(1)),
+			MessageExpiry:   new(uint32(60)),
 			User:            paho.UserProperties{{Key: "k1", Value: "v1"}},
 		}
 		mp := pahoPropToMochi(pp)
