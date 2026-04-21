@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/canonical/telemagent/internal/tmsclient"
+	"github.com/canonical/connect-agent/internal/tmsclient"
 )
 
 // makeSelfSignedCA writes a PEM-encoded CA cert to dir and returns its path.

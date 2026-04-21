@@ -1,6 +1,6 @@
-// Package main is the entry point for the telemagent snap daemon.
+// Package main is the entry point for the connect-agent snap daemon.
 //
-// Telemagent is a telemetry agent that runs as an MQTT bridge between local
+// connect-agent is a telemetry agent that runs as an MQTT bridge between local
 // snaps and a remote MQTT broker. It authenticates to the remote broker using
 // the device session macaroon read from snapd's state.json file.
 package main
@@ -12,10 +12,10 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/canonical/telemagent/internal/config"
-	"github.com/canonical/telemagent/internal/logging"
-	"github.com/canonical/telemagent/internal/server"
-	"github.com/canonical/telemagent/internal/tmsclient"
+	"github.com/canonical/connect-agent/internal/config"
+	"github.com/canonical/connect-agent/internal/logging"
+	"github.com/canonical/connect-agent/internal/server"
+	"github.com/canonical/connect-agent/internal/tmsclient"
 )
 
 func main() {
@@ -53,7 +53,7 @@ func run(ctx context.Context, w io.Writer) error {
 	}
 	defer srv.Close() //nolint:errcheck
 
-	logger.Info("telemagent started",
+	logger.Info("connect-agent started",
 		"endpoint", cfg.Endpoint,
 		"socket", cfg.SocketPath,
 		"email", cfg.Email)

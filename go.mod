@@ -1,4 +1,4 @@
-module github.com/canonical/telemagent
+module github.com/canonical/connect-agent
 
 go 1.26
 

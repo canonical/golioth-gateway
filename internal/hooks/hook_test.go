@@ -20,9 +20,9 @@ import (
 	"github.com/mochi-mqtt/server/v2/listeners"
 	"github.com/mochi-mqtt/server/v2/packets"
 
-	"github.com/canonical/telemagent/internal/config"
-	"github.com/canonical/telemagent/internal/peercred"
-	"github.com/canonical/telemagent/internal/snapdclient"
+	"github.com/canonical/connect-agent/internal/config"
+	"github.com/canonical/connect-agent/internal/peercred"
+	"github.com/canonical/connect-agent/internal/snapdclient"
 )
 
 var discardLog = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -107,8 +107,8 @@ func mustParseURL(raw string) *url.URL {
 // --- ID + Provides ---
 
 func TestHookID(t *testing.T) {
-	if got := (&Hook{}).ID(); got != "telemagent" {
-		t.Fatalf("ID() = %q, want %q", got, "telemagent")
+	if got := (&Hook{}).ID(); got != "connect-agent" {
+		t.Fatalf("ID() = %q, want %q", got, "connect-agent")
 	}
 }
 

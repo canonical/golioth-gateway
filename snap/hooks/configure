@@ -1,5 +1,5 @@
 #!/bin/sh
-# configure hook — called by snapd whenever `snap set telemagent ...` is run.
+# configure hook — called by snapd whenever `snap set connect-agent ...` is run.
 # Supported keys:
 #   mqtt-endpoint      MQTT broker URL  (default mqtt://localhost:1883)
 #   mqtt-email         Account e-mail used as the global topic namespace root
@@ -27,4 +27,4 @@ tms_insecure=$(snapctl get mqtt-tms-insecure)
     [ -n "$tms_insecure" ] && printf 'MQTT_TMS_INSECURE=%s\n' "$tms_insecure"
 } > "$ENVFILE"
 
-snapctl restart telemagent
+snapctl restart connect-agent

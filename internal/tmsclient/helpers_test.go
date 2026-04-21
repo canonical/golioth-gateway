@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/canonical/telemagent/internal/tmsclient"
+	"github.com/canonical/connect-agent/internal/tmsclient"
 )
 
 // tmsStatusServer returns an httptest server that replies with the given

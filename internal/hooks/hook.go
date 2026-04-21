@@ -1,4 +1,4 @@
-// Package hooks implements mochi-mqtt server hooks for telemagent.
+// Package hooks implements mochi-mqtt server hooks for connect-agent.
 //
 // It provides snap authentication, topic namespacing, and MQTT message
 // bridging between local snaps and a remote broker. Local snaps connect
@@ -16,9 +16,9 @@ import (
 	"github.com/canonical/mqtt.golang/autopaho"
 	mochi "github.com/mochi-mqtt/server/v2"
 
-	"github.com/canonical/telemagent/internal/config"
-	"github.com/canonical/telemagent/internal/peercred"
-	"github.com/canonical/telemagent/internal/snapdclient"
+	"github.com/canonical/connect-agent/internal/config"
+	"github.com/canonical/connect-agent/internal/peercred"
+	"github.com/canonical/connect-agent/internal/snapdclient"
 )
 
 const (
@@ -34,7 +34,7 @@ type HookOptions struct {
 	Cfg    config.Config
 }
 
-// Hook implements the mochi-mqtt hook interface for telemagent.
+// Hook implements the mochi-mqtt hook interface for connect-agent.
 type Hook struct {
 	mochi.HookBase
 
@@ -78,7 +78,7 @@ type publisherCacheEntry struct {
 
 // ID returns the hook identifier.
 func (h *Hook) ID() string {
-	return "telemagent"
+	return "connect-agent"
 }
 
 // Provides indicates which mochi-mqtt hook events this hook handles.

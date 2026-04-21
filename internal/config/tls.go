@@ -34,12 +34,12 @@ type tlsConfig struct {
 }
 
 // defaultCertDir returns a writable directory for generated TLS certificates.
-// Inside a snap, $SNAP_DATA is used; otherwise falls back to /etc/ssl/telemagent.
+// Inside a snap, $SNAP_DATA is used; otherwise falls back to /etc/ssl/connect-agent.
 func defaultCertDir() string {
 	if d := os.Getenv("SNAP_DATA"); d != "" {
 		return filepath.Join(d, "tls")
 	}
-	return "/etc/ssl/telemagent"
+	return "/etc/ssl/connect-agent"
 }
 
 // needsCertGeneration reports whether any of the TLS file paths are unset,
@@ -185,7 +185,7 @@ func generateServerCert(ca *caBundle) (certPEM, keyPEM []byte, err error) {
 	template := x509.Certificate{
 		SerialNumber: big.NewInt(2048),
 		Subject: pkix.Name{
-			Organization: []string{"telemagent"},
+			Organization: []string{"connect-agent"},
 			CommonName:   "localhost",
 		},
 		NotBefore:   time.Now(),

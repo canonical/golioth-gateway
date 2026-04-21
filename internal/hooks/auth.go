@@ -9,7 +9,7 @@ import (
 	mochi "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/packets"
 
-	"github.com/canonical/telemagent/internal/peercred"
+	"github.com/canonical/connect-agent/internal/peercred"
 )
 
 const publisherCacheTTL = 5 * time.Minute

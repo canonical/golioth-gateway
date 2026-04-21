@@ -13,7 +13,7 @@ func TestDefaultAccountIDPath(t *testing.T) {
 		want     string
 	}{
 		{"uses SNAP_DATA", "/snap/data", "/snap/data/account-id"},
-		{"falls back to default", "", "/var/lib/telemagent/account-id"},
+		{"falls back to default", "", "/var/lib/connect-agent/account-id"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

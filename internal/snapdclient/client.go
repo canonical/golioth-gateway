@@ -1,6 +1,6 @@
 // Package snapdclient provides a lightweight client for the snapd REST API
 // over the Unix socket at /run/snapd.socket. It avoids the heavy
-// github.com/snapcore/snapd/client dependency so that telemagent can build
+// github.com/snapcore/snapd/client dependency so that connect-agent can build
 // as a standalone snap.
 package snapdclient
 

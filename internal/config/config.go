@@ -1,4 +1,4 @@
-// Package config provides configuration loading for telemagent.
+// Package config provides configuration loading for connect-agent.
 // Configuration is read from environment variables with the MQTT_ prefix.
 package config
 
@@ -11,7 +11,7 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
-// Config holds all telemagent runtime configuration.
+// Config holds all connect-agent runtime configuration.
 type Config struct {
 	Endpoint    string `env:"ENDPOINT"     envDefault:"mqtt://localhost:1883"`
 	SocketPath  string `env:"SOCKET_PATH"`
@@ -45,7 +45,7 @@ type Config struct {
 	QoS byte `env:"QOS" envDefault:"1"`
 }
 
-// envPrefix is the environment variable prefix for all telemagent settings.
+// envPrefix is the environment variable prefix for all connect-agent settings.
 const envPrefix = "MQTT_"
 
 // defaultSocketPath returns the default Unix socket path.
@@ -55,7 +55,7 @@ func defaultSocketPath() string {
 	if d := os.Getenv("SNAP_DATA"); d != "" {
 		return filepath.Join(d, "mqtt-socket", "mqtt.sock")
 	}
-	return "/run/telemagent/mqtt.sock"
+	return "/run/connect-agent/mqtt.sock"
 }
 
 // Load reads configuration from environment variables prefixed with MQTT_.

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/canonical/telemagent/internal/peercred"
+	"github.com/canonical/connect-agent/internal/peercred"
 )
 
 // unixConnPair creates a connected Unix socket pair and returns the
@@ -108,7 +108,7 @@ func TestParseSnapFromCgroup(t *testing.T) {
 		{"no snap", "0::/user.slice/user-1000.slice/session-1.scope", ""},
 		{"empty line", "", ""},
 		{"snap prefix only", "0::/snap.incomplete", ""},
-		{"nested path after snap", "0::/system.slice/snap.telemagent.daemon.service/extra", "telemagent"},
+		{"nested path after snap", "0::/system.slice/snap.connect-agent.daemon.service/extra", "connect-agent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

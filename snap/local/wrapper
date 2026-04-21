@@ -1,11 +1,11 @@
 #!/bin/sh
-# Wrapper for the telemagent binary.
+# Wrapper for the connect-agent binary.
 # Sources the env file written by the configure hook so that settings
-# applied via `snap set telemagent ...` are visible to the process.
+# applied via `snap set connect-agent ...` are visible to the process.
 ENVFILE="$SNAP_DATA/.env"
 if [ -f "$ENVFILE" ]; then
     # Export each variable so child processes inherit them.
     # shellcheck disable=SC2046
     export $(grep -v '^#' "$ENVFILE" | xargs)
 fi
-exec "$SNAP/bin/telemagent"
+exec "$SNAP/bin/connect-agent"

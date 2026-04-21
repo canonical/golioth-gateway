@@ -1,11 +1,11 @@
-# telemagent
+# connect-agent
 
 [![License][LIC-BADGE]][LIC]
 
 [LIC-BADGE]: https://img.shields.io/badge/License-Apache_2.0-blue.svg
 [LIC]: https://opensource.org/licenses/Apache-2.0
 
-Telemagent is a snap daemon that bridges local snaps to the Canonical Telemetry cloud. It
+connect-agent is a snap daemon that bridges local snaps to the Canonical Telemetry cloud. It
 runs a local MQTT broker over a Unix domain socket, authenticates connecting snaps using
 kernel-verified peer credentials, rewrites topics into a global namespace, and forwards
 messages to a remote MQTT broker.
@@ -14,7 +14,7 @@ messages to a remote MQTT broker.
 
 ```
 ┌─────────────┐   mqtt-socket    ┌──────────────────────────────────────────────────┐
-│  snap (pub) │ ────────────────▶│                  telemagent                      │
+│  snap (pub) │ ────────────────▶│                  connect-agent                      │
 └─────────────┘   Unix socket    │                                                  │
                                  │  ┌──────────────┐      ┌──────────────────────┐  │
 ┌─────────────┐                  │  │ local broker │ ───▶ │  topic rewriting     │  │
@@ -45,7 +45,7 @@ Where:
 
 ### Snap authentication
 
-When a snap connects to the local Unix socket, telemagent:
+When a snap connects to the local Unix socket, connect-agent:
 
 1. Reads kernel peer credentials from the socket (PID, UID)
 2. Resolves the PID to a snap name via the cgroup hierarchy
@@ -56,14 +56,14 @@ Non-snap processes (e.g. system services) are denied.
 
 ### Device registration
 
-On startup, telemagent registers the device with the Telemetry Management Service (TMS)
+On startup, connect-agent registers the device with the Telemetry Management Service (TMS)
 using the device session macaroon from snapd's `state.json`. Registration associates the
 device with a user account and returns an account ID used for topic namespacing. The account
 ID is persisted to disk so subsequent restarts skip re-registration.
 
 ## Configuration
 
-Telemagent is configured via environment variables (or snap options when installed as a snap):
+connect-agent is configured via environment variables (or snap options when installed as a snap):
 
 | Env variable      | Snap key           | Description                                          |
 |-------------------|--------------------|------------------------------------------------------|
@@ -111,7 +111,7 @@ just connect
 | `snapd-control`  | Query the snapd API to resolve snap publisher info    |
 | `system-observe` | Read procfs to resolve peer credentials from PID      |
 
-Client snaps must connect their `mqtt-socket` plug to telemagent's slot:
+Client snaps must connect their `mqtt-socket` plug to connect-agent's slot:
 
 ```bash
 just connect-client <snap-name>

@@ -16,7 +16,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/canonical/telemagent/internal/config"
+	"github.com/canonical/connect-agent/internal/config"
 )
 
 const registrationPath = "/v1/devices/"

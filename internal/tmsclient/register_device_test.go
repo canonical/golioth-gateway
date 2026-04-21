@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/canonical/telemagent/internal/config"
-	"github.com/canonical/telemagent/internal/tmsclient"
+	"github.com/canonical/connect-agent/internal/config"
+	"github.com/canonical/connect-agent/internal/tmsclient"
 )
 
 // --- RegisterDevice ---

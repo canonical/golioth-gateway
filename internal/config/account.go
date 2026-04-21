@@ -9,12 +9,12 @@ import (
 )
 
 // defaultAccountIDPath returns the path where the TMS account ID is persisted.
-// Inside a snap, $SNAP_DATA is used; otherwise falls back to /var/lib/telemagent.
+// Inside a snap, $SNAP_DATA is used; otherwise falls back to /var/lib/connect-agent.
 func defaultAccountIDPath() string {
 	if d := os.Getenv("SNAP_DATA"); d != "" {
 		return filepath.Join(d, "account-id")
 	}
-	return "/var/lib/telemagent/account-id"
+	return "/var/lib/connect-agent/account-id"
 }
 
 // readAccountID reads the persisted TMS account ID from disk.

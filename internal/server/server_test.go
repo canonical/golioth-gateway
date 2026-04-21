@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/canonical/telemagent/internal/config"
-	"github.com/canonical/telemagent/internal/server"
+	"github.com/canonical/connect-agent/internal/config"
+	"github.com/canonical/connect-agent/internal/server"
 )
 
 func makeTestTLSConfig(t *testing.T) *tls.Config {

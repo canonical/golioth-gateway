@@ -1,5 +1,5 @@
 // Package server initialises and runs the local mochi-mqtt broker used by
-// telemagent. It wires the hook layer, Unix socket listener, and inline client
+// connect-agent. It wires the hook layer, Unix socket listener, and inline client
 // together so that callers only need a config.Config and a logger.
 package server
 
@@ -12,11 +12,11 @@ import (
 	mochi "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/listeners"
 
-	"github.com/canonical/telemagent/internal/config"
-	"github.com/canonical/telemagent/internal/hooks"
+	"github.com/canonical/connect-agent/internal/config"
+	"github.com/canonical/connect-agent/internal/hooks"
 )
 
-// New creates a mochi-mqtt server, registers the telemagent hook, and adds
+// New creates a mochi-mqtt server, registers the connect-agent hook, and adds
 // a Unix domain socket listener. The socket path is taken from cfg.SocketPath.
 func New(cfg config.Config, logger *slog.Logger) (*mochi.Server, error) {
 	srv := mochi.New(&mochi.Options{

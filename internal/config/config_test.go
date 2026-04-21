@@ -37,7 +37,7 @@ func TestDefaultSocketPath(t *testing.T) {
 		want     string
 	}{
 		{"uses SNAP_DATA", "/snap/data", "/snap/data/mqtt-socket/mqtt.sock"},
-		{"falls back to default", "", "/run/telemagent/mqtt.sock"},
+		{"falls back to default", "", "/run/connect-agent/mqtt.sock"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -56,7 +56,7 @@ func TestDefaultCertDir(t *testing.T) {
 		want     string
 	}{
 		{"uses SNAP_DATA", "/snap/data", "/snap/data/tls"},
-		{"falls back to default", "", "/etc/ssl/telemagent"},
+		{"falls back to default", "", "/etc/ssl/connect-agent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
