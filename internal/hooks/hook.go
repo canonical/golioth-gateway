@@ -58,8 +58,10 @@ type Hook struct {
 
 	// snapPublishers caches the publisher string keyed by mochi client ID.
 	// Populated during OnConnectAuthenticate, read by other hooks.
+	// The client pointer guards against a stale OnDisconnect evicting a
+	// newer reconnection's entry (see OnDisconnect).
 	snapPublishersMu sync.RWMutex
-	snapPublishers   map[string]string
+	snapPublishers   map[string]snapPublisherEntry
 
 	// publisherCache caches publisher identity lookups with TTL.
 	publisherCacheMu sync.RWMutex
@@ -68,6 +70,12 @@ type Hook struct {
 	// snapNameFn resolves a PID to a snap name. Defaults to peercred.SnapName;
 	// overridden in tests to bypass /proc lookup.
 	snapNameFn func(pid int32) (string, error)
+}
+
+// snapPublisherEntry pairs a publisher string with the mochi client that set it.
+type snapPublisherEntry struct {
+	publisher string
+	client    *mochi.Client
 }
 
 // publisherCacheEntry holds a cached result from a publisher identity lookup.
@@ -109,7 +117,7 @@ func (h *Hook) Init(cfg any) error {
 	h.server = opts.Server
 	h.cfg = opts.Cfg
 	h.snapd = snapdclient.Default()
-	h.snapPublishers = make(map[string]string)
+	h.snapPublishers = make(map[string]snapPublisherEntry)
 	h.publisherCache = make(map[string]publisherCacheEntry)
 	h.snapNameFn = peercred.SnapName
 

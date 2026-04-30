@@ -111,6 +111,8 @@ func (h *Hook) OnSubscribe(cl *mochi.Client, pk packets.Packet) packets.Packet {
 
 // OnPublish handles message publishing from local snaps to the remote broker.
 // Local topics are rewritten into the global namespace before forwarding.
+// If the packet carries an MQTT5 ResponseTopic property, it is rewritten
+// into the global namespace using the same rules as the publish topic.
 func (h *Hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, error) {
 	if cl.Net.Inline {
 		return pk, nil
@@ -124,7 +126,12 @@ func (h *Hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 
 	pk.TopicName, err = h.resolvePublishTopic(pk.TopicName, publisher)
 	if err != nil {
-		return packets.Packet{}, err
+		return packets.Packet{}, packets.ErrRejectPacket
+	}
+
+	pk.Properties.ResponseTopic, err = h.resolveOptionalTopic(pk.Properties.ResponseTopic, publisher)
+	if err != nil {
+		return packets.Packet{}, fmt.Errorf("response topic: %w", err)
 	}
 
 	if err := h.publishRemote(pk); err != nil {
@@ -136,10 +143,10 @@ func (h *Hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 		return packets.Packet{}, packets.ErrRejectPacket
 	}
 
-	// Return ErrRejectPacket so the local server does not deliver the
-	// message to other local subscribers — only the remote broker should
-	// receive it. Mochi logs this at DEBUG level rather than ERROR.
-	return packets.Packet{}, packets.ErrRejectPacket
+	// Return the (rewritten) packet with no error so mochi sends a PUBACK
+	// to the publishing snap. There are no local subscribers; mochi's
+	// publishToSubscribers is a no-op.
+	return pk, nil
 }
 
 // OnPacketEncode strips the global namespace prefix from messages delivered to
@@ -196,6 +203,15 @@ func (h *Hook) resolveSubscribeTopic(topic, snapPublisher string) string {
 	return globalTopic
 }
 
+// resolveOptionalTopic rewrites topic into the global namespace using
+// resolvePublishTopic. If topic is empty it is returned unchanged.
+func (h *Hook) resolveOptionalTopic(topic, publisher string) (string, error) {
+	if topic == "" {
+		return "", nil
+	}
+	return h.resolvePublishTopic(topic, publisher)
+}
+
 // resolvePublishTopic converts a local topic to the global namespace or
 // validates an already-global topic for publishing.
 func (h *Hook) resolvePublishTopic(topic, snapPublisher string) (string, error) {
@@ -206,7 +222,7 @@ func (h *Hook) resolvePublishTopic(topic, snapPublisher string) (string, error) 
 	switch {
 	case topic[0] == '/' && !isAllowedPublishTopic(topic, snapPublisher):
 		h.Log.Warn("topic not allowed for publishing", "topic", topic)
-		return DeniedTopic, nil
+		return "", fmt.Errorf("topic %q not allowed for publisher %s", topic, snapPublisher)
 	case topic[0] == '/':
 		return topic, nil
 	case topic[0] == '$':
@@ -232,11 +248,12 @@ func (h *Hook) OnStopped() {
 }
 
 // subscribeRemote subscribes to a topic on the remote broker using the
-// configured QoS level.
+// configured QoS level. NoLocal prevents the broker from echoing our own
+// publishes back to the bridge, avoiding double local delivery.
 func (h *Hook) subscribeRemote(topic string) error {
 	_, err := h.mqttClient.Subscribe(h.ctx, &paho.Subscribe{
 		Subscriptions: []paho.SubscribeOptions{
-			{Topic: topic, QoS: h.cfg.QoS},
+			{Topic: topic, QoS: h.cfg.QoS, NoLocal: true},
 		},
 	})
 	return err

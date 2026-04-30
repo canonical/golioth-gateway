@@ -41,7 +41,7 @@ func newTestHook(t *testing.T, cfg config.Config) *Hook {
 		cancel:         cancel,
 		cfg:            cfg,
 		deviceID:       "serial.model.brand",
-		snapPublishers: make(map[string]string),
+		snapPublishers: make(map[string]snapPublisherEntry),
 		publisherCache: make(map[string]publisherCacheEntry),
 		snapNameFn:     fakeSnapName,
 	}
@@ -192,7 +192,7 @@ func TestResolvePublishTopic(t *testing.T) {
 		{"valid global unchanged", "/account-uuid/serial.model.brand/mypub/local", "mypub",
 			"/account-uuid/serial.model.brand/mypub/local", false},
 		{"global wrong publisher denied", "/account-uuid/serial.model.brand/otherpub/local", "mypub",
-			DeniedTopic, false},
+			"", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -268,7 +268,7 @@ func TestIsAllowedSubscription(t *testing.T) {
 
 func TestSnapPublisher(t *testing.T) {
 	h := newTestHook(t, defaultCfg())
-	h.snapPublishers["client1"] = "mypublisher"
+	h.snapPublishers["client1"] = snapPublisherEntry{publisher: "mypublisher"}
 
 	t.Run("found", func(t *testing.T) {
 		got, err := h.snapPublisher("client1")
@@ -287,12 +287,26 @@ func TestSnapPublisher(t *testing.T) {
 // --- OnDisconnect ---
 
 func TestOnDisconnect(t *testing.T) {
-	h := newTestHook(t, defaultCfg())
-	h.snapPublishers["client1"] = "pub"
-	h.OnDisconnect(&mochi.Client{ID: "client1"}, nil, false)
-	if _, err := h.snapPublisher("client1"); err == nil {
-		t.Fatal("expected publisher removed after disconnect")
-	}
+	t.Run("removes entry for matching client", func(t *testing.T) {
+		h := newTestHook(t, defaultCfg())
+		cl := &mochi.Client{ID: "client1"}
+		h.snapPublishers["client1"] = snapPublisherEntry{publisher: "pub", client: cl}
+		h.OnDisconnect(cl, nil, false)
+		if _, err := h.snapPublisher("client1"); err == nil {
+			t.Fatal("expected publisher removed after disconnect")
+		}
+	})
+
+	t.Run("does not remove entry for a different (newer) client", func(t *testing.T) {
+		h := newTestHook(t, defaultCfg())
+		newCl := &mochi.Client{ID: "client1"}
+		oldCl := &mochi.Client{ID: "client1"}
+		h.snapPublishers["client1"] = snapPublisherEntry{publisher: "pub", client: newCl}
+		h.OnDisconnect(oldCl, nil, false) // stale disconnect from old connection
+		if _, err := h.snapPublisher("client1"); err != nil {
+			t.Fatal("expected publisher preserved when newer client holds the entry")
+		}
+	})
 }
 
 // --- OnACLCheck ---
@@ -323,7 +337,7 @@ func TestOnACLCheck(t *testing.T) {
 
 func TestOnPacketEncode(t *testing.T) {
 	h := newTestHook(t, defaultCfg())
-	h.snapPublishers["client1"] = "mypub"
+	h.snapPublishers["client1"] = snapPublisherEntry{publisher: "mypub"}
 
 	tests := []struct {
 		name     string
@@ -488,7 +502,7 @@ func TestOnSubscribe(t *testing.T) {
 
 	t.Run("denied topic skips subscribe", func(t *testing.T) {
 		h := newTestHook(t, defaultCfg())
-		h.snapPublishers["c1"] = "mypub"
+		h.snapPublishers["c1"] = snapPublisherEntry{publisher: "mypub"}
 		pk := packets.Packet{Filters: packets.Subscriptions{{Filter: "$SYS/broker"}}}
 		got := h.OnSubscribe(&mochi.Client{ID: "c1"}, pk)
 		if got.Filters[0].Filter != DeniedTopic {
@@ -523,9 +537,21 @@ func TestOnPublish(t *testing.T) {
 
 	t.Run("topic resolution error", func(t *testing.T) {
 		h := newTestHook(t, defaultCfg())
-		h.snapPublishers["c1"] = "mypub"
+		h.snapPublishers["c1"] = snapPublisherEntry{publisher: "mypub"}
 		if _, err := h.OnPublish(&mochi.Client{ID: "c1"}, packets.Packet{TopicName: "$SYS/broker"}); err == nil {
 			t.Fatal("expected error for $-prefixed topic")
+		}
+	})
+
+	t.Run("invalid response topic returns error", func(t *testing.T) {
+		h := newTestHook(t, defaultCfg())
+		h.snapPublishers["c1"] = snapPublisherEntry{publisher: "mypub"}
+		pk := packets.Packet{
+			TopicName:  "request/echo",
+			Properties: packets.Properties{ResponseTopic: "$SYS/reply"},
+		}
+		if _, err := h.OnPublish(&mochi.Client{ID: "c1"}, pk); err == nil {
+			t.Fatal("expected error for $-prefixed response topic")
 		}
 	})
 }
@@ -894,7 +920,7 @@ func TestBridge(t *testing.T) {
 		t.Fatal("expected non-nil mqttClient after OnStarted")
 	}
 
-	h.snapPublishers["c1"] = "mypub"
+	h.snapPublishers["c1"] = snapPublisherEntry{publisher: "mypub"}
 	cl := &mochi.Client{ID: "c1"}
 
 	t.Run("OnSubscribe with remote broker", func(t *testing.T) {
@@ -905,11 +931,39 @@ func TestBridge(t *testing.T) {
 		}
 	})
 
+	t.Run("local response topic is rewritten to global namespace", func(t *testing.T) {
+		pk := packets.Packet{
+			TopicName:  "request/echo",
+			Properties: packets.Properties{ResponseTopic: "response/echo"},
+		}
+		got, err := h.OnPublish(cl, pk)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got.Properties.ResponseTopic == "response/echo" {
+			t.Fatal("ResponseTopic was not rewritten from local to global namespace")
+		}
+		if got.Properties.ResponseTopic == "" {
+			t.Fatal("ResponseTopic was unexpectedly cleared")
+		}
+	})
+
+	t.Run("empty response topic is left unchanged", func(t *testing.T) {
+		pk := packets.Packet{TopicName: "sensor/temp", Payload: []byte("42")}
+		got, err := h.OnPublish(cl, pk)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got.Properties.ResponseTopic != "" {
+			t.Fatalf("ResponseTopic = %q, want empty", got.Properties.ResponseTopic)
+		}
+	})
+
 	t.Run("OnPublish with remote broker", func(t *testing.T) {
 		pk := packets.Packet{TopicName: "sensor/temp", Payload: []byte("42")}
 		_, err := h.OnPublish(cl, pk)
-		if err != packets.ErrRejectPacket {
-			t.Fatalf("got %v, want ErrRejectPacket", err)
+		if err != nil {
+			t.Fatalf("got %v, want nil", err)
 		}
 	})
 

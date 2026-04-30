@@ -49,7 +49,7 @@ func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 	publisher := cmp.Or(info.Publisher.Username, info.Publisher.ID, snapName)
 
 	h.snapPublishersMu.Lock()
-	h.snapPublishers[cl.ID] = publisher
+	h.snapPublishers[cl.ID] = snapPublisherEntry{publisher: publisher, client: cl}
 	h.snapPublishersMu.Unlock()
 
 	h.Log.Info("authenticated snap connection",
@@ -59,9 +59,14 @@ func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 }
 
 // OnDisconnect cleans up the cached publisher when a client disconnects.
+// It only removes the entry when it belongs to this specific connection,
+// guarding against the race where a fast reconnection's OnConnectAuthenticate
+// runs before the old connection's OnDisconnect.
 func (h *Hook) OnDisconnect(cl *mochi.Client, err error, expire bool) {
 	h.snapPublishersMu.Lock()
-	delete(h.snapPublishers, cl.ID)
+	if entry, ok := h.snapPublishers[cl.ID]; ok && entry.client == cl {
+		delete(h.snapPublishers, cl.ID)
+	}
 	h.snapPublishersMu.Unlock()
 }
 
@@ -84,12 +89,12 @@ func (h *Hook) OnACLCheck(cl *mochi.Client, topic string, write bool) bool {
 // if the client was not previously authenticated.
 func (h *Hook) snapPublisher(clientID string) (string, error) {
 	h.snapPublishersMu.RLock()
-	publisher, ok := h.snapPublishers[clientID]
+	entry, ok := h.snapPublishers[clientID]
 	h.snapPublishersMu.RUnlock()
 	if !ok {
 		return "", fmt.Errorf("could not find cached publisher for client %s", clientID)
 	}
-	return publisher, nil
+	return entry.publisher, nil
 }
 
 // isAllowedSubscription verifies that a snap may subscribe to a global topic.
