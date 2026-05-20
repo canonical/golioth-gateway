@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/canonical/mqtt.golang/autopaho"
+	"github.com/eclipse/paho.golang/autopaho"
 	mochi "github.com/mochi-mqtt/server/v2"
 
 	"github.com/canonical/connect-agent/internal/config"

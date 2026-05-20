@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/canonical/mqtt.golang/paho"
+	"github.com/eclipse/paho.golang/paho"
 	mochi "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/listeners"
 	"github.com/mochi-mqtt/server/v2/packets"

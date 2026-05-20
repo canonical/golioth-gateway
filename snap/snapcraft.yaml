@@ -1,5 +1,5 @@
 name: connect-agent
-version: '0.1.0'
+version: '0.1.1'
 summary: Telemetry agent for Ubuntu devices
 description: |
   connect-agent bridges local MQTT traffic from snaps
