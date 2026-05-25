@@ -12,7 +12,8 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-    with:
-      artifact-type: snap
-      snap-channel: latest/beta
+    # TODO: Re-enable snap artifact upload once approved in the store
+    # with:
+    #   artifact-type: snap
+    #   snap-channel: latest/beta
     secrets: inherit
