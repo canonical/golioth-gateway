@@ -11,4 +11,6 @@ permissions:
 jobs:
   check-update:
     uses: canonical/telemetry-brain/.github/workflows/auto_update_collections.yaml@main
-    secrets: inherit
+    secrets:
+      TELEMETRY_BRAIN_TOKEN: ${{ secrets.TELEMETRY_BRAIN_TOKEN }}
+
