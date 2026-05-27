@@ -66,7 +66,7 @@ You are working on the **Canonical Telemetry Platform**, a system for collecting
 |-----------|------|----------------|
 | **Connect-Agent** | On-device MQTT bridge. Authenticates local snaps, rewrites topics into global namespace, forwards to/from remote broker. | Unix socket (local MQTT), MQTT/TLS (remote), TMS HTTP (registration) |
 | **EMQX Broker** | Central MQTT 5.0 message broker. Routes all pub/sub traffic. Delegates auth decisions to TMS via webhooks. | MQTT/TLS (devices), MQTT/TCP (connectors, internal), HTTP webhooks (TMS) |
-| **TMS** | Management plane. Handles user auth (OAuth2), device registration, MQTT rule management (OpenFGA), and proxies connector management requests. | HTTP API (exposed port 8080), Internal API (port 8084 for EMQX webhooks) |
+| **TMS** | Management plane. Handles user auth (OAuth2), device registration, MQTT rule management (OpenFGA), and proxies connector management requests. | HTTP API (`APP_OPEN_PORT`, default 8085), Internal API (`APP_INTERNAL_PORT`, default 8081 local / 8084 charm) |
 | **Telemetry Connector** | Subscribes to MQTT topics via shared subscriptions and forwards messages to external services. Supports multiple connector types with horizontal scaling. | HTTP API (port 8088), MQTT (shared subs to EMQX) |
 | **Telemetry CLI** | User-facing CLI for managing devices, connectors, and MQTT rules. Talks to TMS API. | HTTP client → TMS |
 
