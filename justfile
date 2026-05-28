@@ -10,7 +10,7 @@ install:
 
 # Connect all required interfaces.
 connect:
-    sudo snap connect connect-agent:system-files
+    sudo snap connect connect-agent:var-lib-snapd-state-json
     sudo snap connect connect-agent:snapd-control
     sudo snap connect connect-agent:system-observe
 

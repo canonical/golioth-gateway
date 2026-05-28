@@ -21,12 +21,12 @@ apps:
     plugs:
       - network
       - network-bind
-      - system-files
       - snapd-control
       - system-observe
+      - var-lib-snapd-state-json
 
 plugs:
-  system-files:
+  var-lib-snapd-state-json:
     interface: system-files
     read:
       - /var/lib/snapd/state.json

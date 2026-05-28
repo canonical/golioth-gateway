@@ -14,7 +14,7 @@ messages to a remote MQTT broker.
 
 ```
 ┌─────────────┐   mqtt-socket    ┌──────────────────────────────────────────────────┐
-│  snap (pub) │ ────────────────▶│                  connect-agent                      │
+│  snap (pub) │ ────────────────▶│                  connect-agent                   │
 └─────────────┘   Unix socket    │                                                  │
                                  │  ┌──────────────┐      ┌──────────────────────┐  │
 ┌─────────────┐                  │  │ local broker │ ───▶ │  topic rewriting     │  │
@@ -105,11 +105,11 @@ just connect
 
 ### Required snap interfaces
 
-| Interface        | Purpose                                               |
-|------------------|-------------------------------------------------------|
-| `system-files`   | Read snapd device state (`/var/lib/snapd/state.json`) |
-| `snapd-control`  | Query the snapd API to resolve snap publisher info    |
-| `system-observe` | Read procfs to resolve peer credentials from PID      |
+| Interface                  | Purpose                                               |
+|----------------------------|-------------------------------------------------------|
+| `var-lib-snapd-state-json` | Read snapd device state (`/var/lib/snapd/state.json`) |
+| `snapd-control`            | Query the snapd API to resolve snap publisher info    |
+| `system-observe`           | Read procfs to resolve peer credentials from PID      |
 
 Client snaps must connect their `mqtt-socket` plug to connect-agent's slot:
 
