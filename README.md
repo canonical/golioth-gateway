@@ -10,7 +10,16 @@ runs a local MQTT broker over a Unix domain socket, authenticates connecting sna
 kernel-verified peer credentials, rewrites topics into a global namespace, and forwards
 messages to a remote MQTT broker.
 
-## Architecture
+## Components
+
+This repository hosts two independent daemons:
+
+- **connect-agent** (`cmd/connect-agent`) — bridges local MQTT traffic from
+  snaps to a remote MQTT broker.
+- **pouch-gateway** (`cmd/gateway`) — bridges BLE-connected MCUs to a
+  Pouch-compatible HTTP server (Golioth). Requires system BlueZ 5.65+.
+
+## Connect architecture
 
 ```
 ┌─────────────┐   mqtt-socket    ┌──────────────────────────────────────────────────┐

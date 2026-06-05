@@ -1,0 +1,303 @@
+package ble
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/canonical/connect-agent/internal/bluez"
+	"github.com/canonical/connect-agent/internal/pouch"
+)
+
+const (
+	// gatewayWindowSize is the number of packets that can be in-flight
+	// from the gateway to the peripheral at once.
+	gatewayWindowSize byte = 4
+
+	// certMTU and downlinkMTU are the assumed ATT MTUs for packetizing
+	// outgoing data. TODO: derive from the negotiated MTU.
+	certMTU     = 18
+	downlinkMTU = 18
+
+	// ackRetransmitInterval is how often the receiver re-sends its ACK while
+	// waiting for the FIN (see recvFromChar for why retransmission is needed).
+	ackRetransmitInterval = 300 * time.Millisecond
+
+	// receiveTimeout bounds a single recvFromChar so a wedged transfer fails
+	// instead of retransmitting ACKs forever.
+	receiveTimeout = 20 * time.Second
+)
+
+// IncomingSession is a pouch.IncomingSession backed by a single BLE
+// connection. The five protocol verbs map onto five GATT characteristics.
+//
+// WriteBrokerCertificate uses the Info cached during ReadPeerInfo to skip
+// pushing the cert when the peer's SNR matches — this is the wire-level
+// optimization that lives inside the transport, not the broker.
+type IncomingSession struct {
+	conn   *bluez.Connection
+	logger *slog.Logger
+
+	infoChar       *bluez.Characteristic
+	serverCertChar *bluez.Characteristic
+	uplinkChar     *bluez.Characteristic
+	downlinkChar   *bluez.Characteristic
+	deviceCertChar *bluez.Characteristic
+
+	peerInfoMu  sync.Mutex
+	peerInfo    pouch.Info
+	peerInfoSet bool
+
+	closeOnce sync.Once
+	closed    chan struct{}
+}
+
+// newIncomingSession discovers the Pouch GATT service and characteristics
+// on conn and returns a session wired to them.
+func newIncomingSession(conn *bluez.Connection, logger *slog.Logger) (*IncomingSession, error) {
+	services, err := conn.DiscoverServices()
+	if err != nil {
+		return nil, fmt.Errorf("discover services: %w", err)
+	}
+	var pouchService *bluez.Service
+	for _, svc := range services {
+		if svc.UUID() == serviceUUID {
+			pouchService = svc
+			break
+		}
+	}
+	if pouchService == nil {
+		return nil, fmt.Errorf("pouch service not found on %s", conn.Device().Address())
+	}
+
+	chars, err := pouchService.DiscoverCharacteristics()
+	if err != nil {
+		return nil, fmt.Errorf("discover characteristics: %w", err)
+	}
+
+	s := &IncomingSession{
+		conn:   conn,
+		logger: logger,
+		closed: make(chan struct{}),
+	}
+	for _, ch := range chars {
+		switch ch.UUID() {
+		case infoUUID:
+			s.infoChar = ch
+		case serverCertUUID:
+			s.serverCertChar = ch
+		case uplinkUUID:
+			s.uplinkChar = ch
+		case downlinkUUID:
+			s.downlinkChar = ch
+		case deviceCertUUID:
+			s.deviceCertChar = ch
+		}
+	}
+	if s.infoChar == nil || s.serverCertChar == nil || s.uplinkChar == nil ||
+		s.downlinkChar == nil || s.deviceCertChar == nil {
+		return nil, errors.New("required Pouch characteristics not found")
+	}
+	return s, nil
+}
+
+func (s *IncomingSession) ReadPeerInfo(ctx context.Context) (pouch.Info, error) {
+	raw, err := s.recvFromChar(ctx, s.infoChar)
+	if err != nil {
+		return pouch.Info{}, fmt.Errorf("read peer info: %w", err)
+	}
+	info, err := pouch.DecodeInfo(raw)
+	if err != nil {
+		return pouch.Info{}, fmt.Errorf("decode peer info: %w", err)
+	}
+	s.peerInfoMu.Lock()
+	s.peerInfo = info
+	s.peerInfoSet = true
+	s.peerInfoMu.Unlock()
+	return info, nil
+}
+
+func (s *IncomingSession) WriteBrokerCertificate(ctx context.Context, cert []byte) error {
+	if len(cert) == 0 {
+		return errors.New("empty broker cert")
+	}
+
+	s.peerInfoMu.Lock()
+	info := s.peerInfo
+	have := s.peerInfoSet
+	s.peerInfoMu.Unlock()
+
+	if have && len(info.ServerCertSNR) > 0 {
+		local, err := certSNR(cert)
+		if err != nil {
+			return fmt.Errorf("parse local cert SNR: %w", err)
+		}
+		if bytes.Equal(local, info.ServerCertSNR) {
+			s.logger.Debug("peer has current broker cert; skipping push")
+			return nil
+		}
+	}
+
+	der, err := certDER(cert)
+	if err != nil {
+		return fmt.Errorf("get cert DER: %w", err)
+	}
+	return s.sendOnChar(ctx, s.serverCertChar, der, certMTU)
+}
+
+func (s *IncomingSession) ReadDeviceCertificate(ctx context.Context) ([]byte, error) {
+	return s.recvFromChar(ctx, s.deviceCertChar)
+}
+
+func (s *IncomingSession) ReadUplink(ctx context.Context) ([]byte, error) {
+	return s.recvFromChar(ctx, s.uplinkChar)
+}
+
+func (s *IncomingSession) WriteDownlink(ctx context.Context, payload []byte) error {
+	if len(payload) == 0 {
+		// Nothing to send; the protocol allows an empty downlink and we
+		// elide the wire write.
+		return nil
+	}
+	return s.sendOnChar(ctx, s.downlinkChar, payload, downlinkMTU)
+}
+
+func (s *IncomingSession) Close() error {
+	s.closeOnce.Do(func() {
+		close(s.closed)
+	})
+	if err := s.conn.Disconnect(); err != nil {
+		s.logger.Warn("disconnect", "address", s.conn.Device().Address(), "error", err)
+	}
+	return nil
+}
+
+// recvFromChar runs the receive side of a transfer on ch until it completes
+// with a FIN (or ctx/session/connection ends, or it times out).
+//
+// The peripheral's sender opens on subscribe, waits for an ACK before sending,
+// and only FINs after the ACK of its last packet — and it silently drops ACKs
+// that arrive before it is ready. So we retransmit the ACK until the FIN and
+// hold the subscription open throughout.
+func (s *IncomingSession) recvFromChar(ctx context.Context, ch *bluez.Characteristic) ([]byte, error) {
+	type result struct {
+		payload []byte
+		err     error
+	}
+	done := make(chan result, 1)
+
+	rcv := newReceiver(gatewayWindowSize,
+		func(a []byte) error { return ch.Write(a) },
+		func(payload []byte) {
+			select {
+			case done <- result{payload: payload}:
+			default:
+			}
+		},
+	)
+
+	ch.OnNotify(func(data []byte) {
+		if err := rcv.receive(data); err != nil {
+			select {
+			case done <- result{err: err}:
+			default:
+			}
+		}
+	})
+
+	if err := ch.Subscribe(); err != nil {
+		return nil, fmt.Errorf("subscribe: %w", err)
+	}
+	defer func() {
+		if err := ch.Unsubscribe(); err != nil {
+			s.logger.Warn("unsubscribe failed", "error", err)
+		}
+	}()
+
+	// Opening ACK; retransmitted by the ticker below. Write failures are
+	// expected and transient (sender may not be open yet) — log and retry.
+	sendACK := func() {
+		if err := ch.Write(rcv.currentACK()); err != nil {
+			s.logger.Debug("ack write failed; will retransmit", "error", err)
+		}
+	}
+	sendACK()
+
+	ticker := time.NewTicker(ackRetransmitInterval)
+	defer ticker.Stop()
+
+	timeout := time.NewTimer(receiveTimeout)
+	defer timeout.Stop()
+
+	for {
+		select {
+		case r := <-done:
+			return r.payload, r.err
+		case <-ticker.C:
+			sendACK()
+		case <-timeout.C:
+			return nil, errors.New("timed out waiting for transfer to complete")
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-s.conn.Done():
+			return nil, errors.New("peer disconnected")
+		case <-s.closed:
+			return nil, errors.New("session closed")
+		}
+	}
+}
+
+// sendOnChar packetizes data and pushes it through ch using a sender.
+func (s *IncomingSession) sendOnChar(ctx context.Context, ch *bluez.Characteristic, data []byte, mtu int) error {
+	done := make(chan error, 1)
+
+	snd := newSender(s.logger,
+		func(p []byte) error { return ch.Write(p) },
+		func() {
+			select {
+			case done <- nil:
+			default:
+			}
+		},
+		func(err error) {
+			select {
+			case done <- err:
+			default:
+			}
+		},
+	)
+
+	ch.OnNotify(func(data []byte) {
+		snd.handleACK(data)
+	})
+
+	if err := ch.Subscribe(); err != nil {
+		return fmt.Errorf("subscribe: %w", err)
+	}
+	defer func() {
+		if err := ch.Unsubscribe(); err != nil {
+			s.logger.Warn("unsubscribe failed", "error", err)
+		}
+	}()
+
+	pktz := newPacketizer(mtu)
+	pkts, err := pktz.packets(data)
+	if err != nil {
+		return fmt.Errorf("packetize: %w", err)
+	}
+
+	snd.start(pkts)
+
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.closed:
+		return errors.New("session closed")
+	}
+}
