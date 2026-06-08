@@ -5,7 +5,7 @@ go 1.26
 require (
 	github.com/caarlos0/env/v11 v11.4.1
 	github.com/eclipse/paho.golang v0.23.0
-	github.com/fxamacker/cbor/v2 v2.9.1
+	github.com/fxamacker/cbor/v2 v2.9.2
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/mochi-mqtt/server/v2 v2.7.9
 	golang.org/x/sys v0.45.0
