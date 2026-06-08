@@ -1,0 +1,123 @@
+package http_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/canonical/connect-agent/internal/pouch"
+	pouchhttp "github.com/canonical/connect-agent/internal/pouch/http"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newTransport(srv *httptest.Server) *pouchhttp.DeviceTransport {
+	return &pouchhttp.DeviceTransport{
+		Client:         srv.Client(),
+		Address:        srv.URL,
+		BrokerCertPath: "cert",
+		DeviceCertPath: "device",
+		UplinkPath:     "uplink",
+	}
+}
+
+// TestReadBrokerCertificate covers the shared GET-and-read path: a normal body,
+// a non-2xx response, and the 64 KiB read cap.
+func TestReadBrokerCertificate(t *testing.T) {
+	tests := []struct {
+		name       string
+		handler    http.HandlerFunc
+		wantBody   []byte
+		wantErrSub string
+	}{
+		{
+			name: "returns the certificate body",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/cert", r.URL.Path)
+				_, _ = w.Write([]byte("CERT"))
+			},
+			wantBody: []byte("CERT"),
+		},
+		{
+			name: "non-2xx response is an error",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, "nope", http.StatusBadGateway)
+			},
+			wantErrSub: "502",
+		},
+		{
+			name: "response body is capped at 64 KiB",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write(bytes.Repeat([]byte("A"), 128*1024))
+			},
+			wantBody: bytes.Repeat([]byte("A"), 64*1024),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(tt.handler)
+			t.Cleanup(srv.Close)
+			sess, err := newTransport(srv).Connect(context.Background())
+			require.NoError(t, err)
+			body, err := sess.ReadBrokerCertificate(context.Background())
+			if tt.wantErrSub != "" {
+				require.ErrorContains(t, err, tt.wantErrSub)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantBody, body)
+		})
+	}
+}
+
+func TestUplinkStashesDownlink(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/uplink", r.URL.Path)
+		body, _ := io.ReadAll(r.Body)
+		assert.Equal(t, []byte("up"), body)
+		_, _ = w.Write([]byte("down"))
+	}))
+	t.Cleanup(srv.Close)
+
+	sess, err := newTransport(srv).Connect(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, sess.WriteUplink(context.Background(), []byte("up")))
+	dl, err := sess.ReadDownlink(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []byte("down"), dl)
+}
+
+func TestWritePeerInfoNoOp(t *testing.T) {
+	sess, err := (&pouchhttp.DeviceTransport{Address: "http://unused"}).Connect(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, sess.WritePeerInfo(context.Background(), pouch.Info{}))
+}
+
+func TestWriteDeviceCertificateNoBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/device", r.URL.Path)
+		body, _ := io.ReadAll(r.Body)
+		assert.Equal(t, []byte("devcert"), body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	sess, err := newTransport(srv).Connect(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, sess.WriteDeviceCertificate(context.Background(), []byte("devcert")))
+}
+
+func TestContextCancellation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	sess, err := newTransport(srv).Connect(context.Background())
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = sess.ReadBrokerCertificate(ctx)
+	require.Error(t, err)
+}

@@ -25,6 +25,7 @@ type CertSource struct {
 	path     string
 	logger   *slog.Logger
 	cacheTTL time.Duration
+	now      func() time.Time
 
 	mu        sync.Mutex
 	cert      []byte
@@ -52,6 +53,7 @@ func NewCertSource(address, path string, opts ...CertSourceOption) *CertSource {
 		client:   &nethttp.Client{Timeout: 10 * time.Second},
 		logger:   slog.Default(),
 		cacheTTL: 24 * time.Hour,
+		now:      time.Now,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -66,7 +68,7 @@ func (s *CertSource) Certificate(ctx context.Context) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.cert != nil && time.Since(s.fetchedAt) < s.cacheTTL {
+	if s.cert != nil && s.now().Sub(s.fetchedAt) < s.cacheTTL {
 		return s.cert, nil
 	}
 	cert, err := s.fetch(ctx)
@@ -78,7 +80,7 @@ func (s *CertSource) Certificate(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	s.cert = cert
-	s.fetchedAt = time.Now()
+	s.fetchedAt = s.now()
 	return s.cert, nil
 }
 
@@ -92,7 +94,7 @@ func (s *CertSource) Init(ctx context.Context) error {
 		if err == nil && cert != nil {
 			s.mu.Lock()
 			s.cert = cert
-			s.fetchedAt = time.Now()
+			s.fetchedAt = s.now()
 			s.mu.Unlock()
 			return nil
 		}
