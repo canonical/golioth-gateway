@@ -14,7 +14,7 @@ import (
 // discovery on each new connection, and emits a ready-to-use
 // IncomingSession on the channel.
 type BrokerTransport struct {
-	adapter        *bluez.Adapter
+	adapter        scanner
 	peripheralMACs []string
 	logger         *slog.Logger
 }
@@ -31,7 +31,7 @@ func WithPeripheralMACs(macs []string) BrokerTransportOption {
 
 func NewBrokerTransport(adapter *bluez.Adapter, opts ...BrokerTransportOption) *BrokerTransport {
 	t := &BrokerTransport{
-		adapter: adapter,
+		adapter: bluezAdapter{Adapter: adapter},
 		logger:  slog.Default(),
 	}
 	for _, opt := range opts {
@@ -47,16 +47,16 @@ func NewBrokerTransport(adapter *bluez.Adapter, opts ...BrokerTransportOption) *
 func (t *BrokerTransport) Listen(ctx context.Context) (<-chan pouch.IncomingSession, error) {
 	ch := make(chan pouch.IncomingSession)
 
-	t.adapter.OnConnect(func(conn *bluez.Connection) {
+	t.adapter.OnConnect(func(conn connection) {
 		go func() {
 			if err := t.handleConnection(ctx, conn, ch); err != nil {
-				t.logger.Error("handle peer connection", "address", conn.Device().Address(), "error", err)
+				t.logger.Error("handle peer connection", "address", conn.Address(), "error", err)
 			}
 		}()
 	})
 
-	t.adapter.OnDisconnect(func(conn *bluez.Connection, reason error) {
-		t.logger.Info("peer disconnected", "address", conn.Device().Address(), "reason", reason)
+	t.adapter.OnDisconnect(func(conn connection, reason error) {
+		t.logger.Info("peer disconnected", "address", conn.Address(), "reason", reason)
 	})
 
 	go func() {
@@ -81,8 +81,8 @@ func (t *BrokerTransport) Listen(ctx context.Context) (<-chan pouch.IncomingSess
 	return ch, nil
 }
 
-func (t *BrokerTransport) handleConnection(ctx context.Context, conn *bluez.Connection, ch chan<- pouch.IncomingSession) error {
-	t.logger.Info("peer connected", "address", conn.Device().Address())
+func (t *BrokerTransport) handleConnection(ctx context.Context, conn connection, ch chan<- pouch.IncomingSession) error {
+	t.logger.Info("peer connected", "address", conn.Address())
 	sess, err := newIncomingSession(conn, t.logger)
 	if err != nil {
 		_ = conn.Disconnect()

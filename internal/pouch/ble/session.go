@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/canonical/connect-agent/internal/bluez"
 	"github.com/canonical/connect-agent/internal/pouch"
 )
 
@@ -39,14 +38,17 @@ const (
 // pushing the cert when the peer's SNR matches — this is the wire-level
 // optimization that lives inside the transport, not the broker.
 type IncomingSession struct {
-	conn   *bluez.Connection
+	conn   connection
 	logger *slog.Logger
 
-	infoChar       *bluez.Characteristic
-	serverCertChar *bluez.Characteristic
-	uplinkChar     *bluez.Characteristic
-	downlinkChar   *bluez.Characteristic
-	deviceCertChar *bluez.Characteristic
+	infoChar       characteristic
+	serverCertChar characteristic
+	uplinkChar     characteristic
+	downlinkChar   characteristic
+	deviceCertChar characteristic
+
+	receiveTimeout        time.Duration
+	ackRetransmitInterval time.Duration
 
 	peerInfoMu  sync.Mutex
 	peerInfo    pouch.Info
@@ -58,12 +60,12 @@ type IncomingSession struct {
 
 // newIncomingSession discovers the Pouch GATT service and characteristics
 // on conn and returns a session wired to them.
-func newIncomingSession(conn *bluez.Connection, logger *slog.Logger) (*IncomingSession, error) {
+func newIncomingSession(conn connection, logger *slog.Logger) (*IncomingSession, error) {
 	services, err := conn.DiscoverServices()
 	if err != nil {
 		return nil, fmt.Errorf("discover services: %w", err)
 	}
-	var pouchService *bluez.Service
+	var pouchService gattService
 	for _, svc := range services {
 		if svc.UUID() == serviceUUID {
 			pouchService = svc
@@ -71,7 +73,7 @@ func newIncomingSession(conn *bluez.Connection, logger *slog.Logger) (*IncomingS
 		}
 	}
 	if pouchService == nil {
-		return nil, fmt.Errorf("pouch service not found on %s", conn.Device().Address())
+		return nil, fmt.Errorf("pouch service not found on %s", conn.Address())
 	}
 
 	chars, err := pouchService.DiscoverCharacteristics()
@@ -80,9 +82,11 @@ func newIncomingSession(conn *bluez.Connection, logger *slog.Logger) (*IncomingS
 	}
 
 	s := &IncomingSession{
-		conn:   conn,
-		logger: logger,
-		closed: make(chan struct{}),
+		conn:                  conn,
+		logger:                logger,
+		receiveTimeout:        receiveTimeout,
+		ackRetransmitInterval: ackRetransmitInterval,
+		closed:                make(chan struct{}),
 	}
 	for _, ch := range chars {
 		switch ch.UUID() {
@@ -171,7 +175,7 @@ func (s *IncomingSession) Close() error {
 		close(s.closed)
 	})
 	if err := s.conn.Disconnect(); err != nil {
-		s.logger.Warn("disconnect", "address", s.conn.Device().Address(), "error", err)
+		s.logger.Warn("disconnect", "address", s.conn.Address(), "error", err)
 	}
 	return nil
 }
@@ -183,7 +187,7 @@ func (s *IncomingSession) Close() error {
 // and only FINs after the ACK of its last packet — and it silently drops ACKs
 // that arrive before it is ready. So we retransmit the ACK until the FIN and
 // hold the subscription open throughout.
-func (s *IncomingSession) recvFromChar(ctx context.Context, ch *bluez.Characteristic) ([]byte, error) {
+func (s *IncomingSession) recvFromChar(ctx context.Context, ch characteristic) ([]byte, error) {
 	type result struct {
 		payload []byte
 		err     error
@@ -227,10 +231,10 @@ func (s *IncomingSession) recvFromChar(ctx context.Context, ch *bluez.Characteri
 	}
 	sendACK()
 
-	ticker := time.NewTicker(ackRetransmitInterval)
+	ticker := time.NewTicker(s.ackRetransmitInterval)
 	defer ticker.Stop()
 
-	timeout := time.NewTimer(receiveTimeout)
+	timeout := time.NewTimer(s.receiveTimeout)
 	defer timeout.Stop()
 
 	for {
@@ -252,7 +256,7 @@ func (s *IncomingSession) recvFromChar(ctx context.Context, ch *bluez.Characteri
 }
 
 // sendOnChar packetizes data and pushes it through ch using a sender.
-func (s *IncomingSession) sendOnChar(ctx context.Context, ch *bluez.Characteristic, data []byte, mtu int) error {
+func (s *IncomingSession) sendOnChar(ctx context.Context, ch characteristic, data []byte, mtu int) error {
 	done := make(chan error, 1)
 
 	snd := newSender(s.logger,
