@@ -41,7 +41,7 @@ func (h *Hook) newRemoteClientConfig(brokerURL *url.URL, deviceMacaroon string) 
 		KeepAlive:                     20,
 		CleanStartOnInitialConnection: false,
 		SessionExpiryInterval:         60,
-		TlsCfg:                        h.cfg.TLSConfig,
+		TlsCfg:                        h.cfg.BrokerTLSConfig,
 		OnConnectionUp: func(_ *autopaho.ConnectionManager, _ *paho.Connack) {
 			h.Log.Info("connected to remote MQTT broker",
 				"endpoint", h.cfg.Endpoint,

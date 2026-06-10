@@ -6,14 +6,11 @@ package tmsclient
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/canonical/connect-agent/internal/config"
@@ -41,20 +38,9 @@ type Options struct {
 // New creates a Client that targets the given TMS base URL (e.g.
 // "https://tms.example.com").
 func New(baseURL string, opts Options) (*Client, error) {
-	tlsCfg := &tls.Config{}
-
-	if opts.Insecure {
-		tlsCfg.InsecureSkipVerify = true //nolint:gosec // user-requested for staging
-	} else if opts.CAFile != "" {
-		caPEM, err := os.ReadFile(opts.CAFile)
-		if err != nil {
-			return nil, fmt.Errorf("reading TMS CA file: %w", err)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(caPEM) {
-			return nil, fmt.Errorf("TMS CA file %s contains no valid certificates", opts.CAFile)
-		}
-		tlsCfg.RootCAs = pool
+	tlsCfg, err := config.ClientTLS(opts.CAFile, opts.Insecure)
+	if err != nil {
+		return nil, err
 	}
 
 	transport := &http.Transport{

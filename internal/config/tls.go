@@ -20,9 +20,11 @@ import (
 )
 
 var (
-	errLoadCerts    = errors.New("could not load certificates")
-	errLoadServerCA = errors.New("could not load server CA")
-	errAppendCA     = errors.New("could not append root CA to TLS config")
+	errLoadCerts     = errors.New("could not load certificates")
+	errLoadServerCA  = errors.New("could not load server CA")
+	errAppendCA      = errors.New("could not append root CA to TLS config")
+	errReadClientCA  = errors.New("could not read client CA file")
+	errParseClientCA = errors.New("client CA file contains no valid certificates")
 )
 
 // tlsConfig holds paths to TLS certificate files.
@@ -82,6 +84,41 @@ func loadTLS(opts env.Options) (*tls.Config, error) {
 	if err := appendRootCA(cfg, c.ServerCAFile); err != nil {
 		return nil, err
 	}
+
+	return cfg, nil
+}
+
+// ClientTLS builds a *tls.Config for outbound TLS client connections, used
+// both for the remote MQTT broker and the TMS. It verifies the server against
+// the system trust store. When caFile is set, that CA is added to the pool
+// (e.g. for a self-signed deployment). When insecure is true, certificate
+// verification is disabled entirely — use only for development and staging.
+func ClientTLS(caFile string, insecure bool) (*tls.Config, error) {
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+
+	if insecure {
+		cfg.InsecureSkipVerify = true //nolint:gosec // user-requested for staging
+		return cfg, nil
+	}
+
+	if caFile == "" {
+		return cfg, nil
+	}
+
+	caPEM, err := os.ReadFile(caFile)
+	if err != nil {
+		return nil, fmt.Errorf("%w %q: %w", errReadClientCA, caFile, err)
+	}
+
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+
+	if !pool.AppendCertsFromPEM(caPEM) {
+		return nil, fmt.Errorf("%w: %q", errParseClientCA, caFile)
+	}
+	cfg.RootCAs = pool
 
 	return cfg, nil
 }

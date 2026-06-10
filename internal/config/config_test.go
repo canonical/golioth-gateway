@@ -144,8 +144,8 @@ func TestLoad(t *testing.T) {
 		if cfg.DeviceState.Brand != "generic" {
 			t.Fatalf("Brand = %q, want %q", cfg.DeviceState.Brand, "generic")
 		}
-		if cfg.TLSConfig == nil {
-			t.Fatal("expected TLSConfig")
+		if cfg.LocalTLSConfig == nil {
+			t.Fatal("expected LocalTLSConfig")
 		}
 		if cfg.Email != "generic" {
 			t.Fatalf("Email = %q, want %q (falls back to brand)", cfg.Email, "generic")

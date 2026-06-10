@@ -13,10 +13,21 @@ import (
 
 // Config holds all connect-agent runtime configuration.
 type Config struct {
-	Endpoint    string `env:"ENDPOINT"     envDefault:"mqtt://localhost:1883"`
-	SocketPath  string `env:"SOCKET_PATH"`
-	Email       string `env:"EMAIL"`
-	TLSConfig   *tls.Config
+	Endpoint   string `env:"ENDPOINT"     envDefault:"mqtt://localhost:1883"`
+	SocketPath string `env:"SOCKET_PATH"`
+	Email      string `env:"EMAIL"`
+
+	// LocalTLSConfig is used by the local MQTT server presented to on-device
+	// snaps. It carries the agent's self-signed server certificate.
+	LocalTLSConfig *tls.Config
+
+	// BrokerTLSConfig is used for the outbound connection to the remote
+	// MQTT broker. Unlike LocalTLSConfig it verifies the broker against the
+	// system trust store (optionally augmented by BrokerCAFile), since the
+	// broker's certificate is issued by a real CA rather than the agent's
+	// self-signed CA.
+	BrokerTLSConfig *tls.Config
+
 	DeviceState DeviceState
 
 	// AccountID is the UUID assigned by the TMS to the user account this
@@ -37,6 +48,16 @@ type Config struct {
 	// TMSInsecure disables TLS certificate verification for the TMS
 	// connection. Only use this for development and staging environments.
 	TMSInsecure bool `env:"TMS_INSECURE" envDefault:"false"`
+
+	// BrokerCAFile is the path to a CA certificate file used to verify the
+	// remote MQTT broker's TLS certificate. When empty, the system trust
+	// store is used.
+	BrokerCAFile string `env:"BROKER_CA_FILE"`
+
+	// BrokerInsecure disables TLS certificate verification for the remote
+	// MQTT broker connection. Only use this for development and staging
+	// environments.
+	BrokerInsecure bool `env:"BROKER_INSECURE" envDefault:"false"`
 
 	// QoS is the MQTT quality-of-service level used when publishing and
 	// subscribing on the remote broker. Valid values: 0, 1, 2.
@@ -87,7 +108,13 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
-	c.TLSConfig = tlsCfg
+	c.LocalTLSConfig = tlsCfg
+
+	brokerTLS, err := ClientTLS(c.BrokerCAFile, c.BrokerInsecure)
+	if err != nil {
+		return Config{}, err
+	}
+	c.BrokerTLSConfig = brokerTLS
 
 	return c, nil
 }

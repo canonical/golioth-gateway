@@ -162,3 +162,67 @@ func TestAppendRootCA(t *testing.T) {
 		}
 	})
 }
+
+func TestClientTLS(t *testing.T) {
+	t.Run("insecure skips verification", func(t *testing.T) {
+		cfg, err := ClientTLS("", true)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !cfg.InsecureSkipVerify {
+			t.Fatal("expected InsecureSkipVerify to be true")
+		}
+		if cfg.MinVersion != tls.VersionTLS12 {
+			t.Fatalf("MinVersion = %x, want %x", cfg.MinVersion, tls.VersionTLS12)
+		}
+	})
+
+	t.Run("no CA uses system roots only", func(t *testing.T) {
+		cfg, err := ClientTLS("", false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if cfg.InsecureSkipVerify {
+			t.Fatal("expected InsecureSkipVerify to be false")
+		}
+		if cfg.RootCAs != nil {
+			t.Fatal("expected nil RootCAs so the system trust store is used")
+		}
+	})
+
+	t.Run("valid CA appends to root pool", func(t *testing.T) {
+		dir := t.TempDir()
+		_, caPath, _, err := generateCertificates(dir)
+		if err != nil {
+			t.Fatalf("generateCertificates: %v", err)
+		}
+
+		systemPool, _ := x509.SystemCertPool()
+
+		cfg, err := ClientTLS(caPath, false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if cfg.RootCAs == nil {
+			t.Fatal("expected RootCAs to be set")
+		}
+		if systemPool != nil && len(cfg.RootCAs.Subjects()) <= len(systemPool.Subjects()) { //nolint:staticcheck // comparing pool sizes
+			t.Fatal("expected the extra CA to be appended to the system pool")
+		}
+	})
+
+	t.Run("missing CA file errors", func(t *testing.T) {
+		if _, err := ClientTLS("/nonexistent/ca.crt", false); err == nil {
+			t.Fatal("expected error for missing CA file")
+		}
+	})
+
+	t.Run("invalid CA file errors", func(t *testing.T) {
+		d := t.TempDir()
+		badCA := filepath.Join(d, "bad.crt")
+		os.WriteFile(badCA, []byte("not a PEM"), 0644) //nolint:errcheck
+		if _, err := ClientTLS(badCA, false); err == nil {
+			t.Fatal("expected error for invalid CA file")
+		}
+	})
+}

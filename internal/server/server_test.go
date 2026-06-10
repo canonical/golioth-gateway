@@ -56,9 +56,9 @@ func makeTestTLSConfig(t *testing.T) *tls.Config {
 func baseCfg(t *testing.T) config.Config {
 	t.Helper()
 	return config.Config{
-		Endpoint:   "mqtt://localhost:1883",
-		SocketPath: filepath.Join(t.TempDir(), "mqtt.sock"),
-		TLSConfig:  makeTestTLSConfig(t),
+		Endpoint:       "mqtt://localhost:1883",
+		SocketPath:     filepath.Join(t.TempDir(), "mqtt.sock"),
+		LocalTLSConfig: makeTestTLSConfig(t),
 		DeviceState: config.DeviceState{
 			Serial: "serial", Model: "model", Brand: "brand",
 			Macaroon: "test-macaroon-token",

@@ -6,6 +6,7 @@
 #   mqtt-qos           MQTT quality-of-service level (0, 1, or 2; default 1)
 #   mqtt-tms-url       TMS base URL for device registration
 #   mqtt-tms-insecure  Skip TLS verification for TMS (true/false; default false)
+#   mqtt-broker-insecure  Skip TLS verification for the broker (true/false; default false)
 #
 # Values are written to $SNAP_DATA/.env and the service is restarted
 # so that changes take effect immediately.
@@ -18,6 +19,7 @@ email=$(snapctl get mqtt-email)
 qos=$(snapctl get mqtt-qos)
 tms_url=$(snapctl get mqtt-tms-url)
 tms_insecure=$(snapctl get mqtt-tms-insecure)
+broker_insecure=$(snapctl get mqtt-broker-insecure)
 
 {
     [ -n "$endpoint" ]     && printf 'MQTT_ENDPOINT=%s\n'     "$endpoint"
@@ -25,6 +27,7 @@ tms_insecure=$(snapctl get mqtt-tms-insecure)
     [ -n "$qos" ]          && printf 'MQTT_QOS=%s\n'          "$qos"
     [ -n "$tms_url" ]      && printf 'MQTT_TMS_URL=%s\n'      "$tms_url"
     [ -n "$tms_insecure" ] && printf 'MQTT_TMS_INSECURE=%s\n' "$tms_insecure"
+    [ -n "$broker_insecure" ] && printf 'MQTT_BROKER_INSECURE=%s\n' "$broker_insecure"
 } > "$ENVFILE"
 
 snapctl restart connect-agent
