@@ -28,6 +28,35 @@ func newTestSender(h *senderHarness) *sender {
 	return newSender(slog.Default(), h.write, h.onComplete, h.onError)
 }
 
+func TestSenderSeqWraparound(t *testing.T) {
+	// 300 single-byte chunks: the seq byte wraps 255 -> 0 mid-stream. The
+	// sender must drive all 300 data packets plus the FIN, completing once,
+	// and emit the wrapped seq bytes on the wire in order.
+	overflowSize := 300
+	window := byte(0x04)
+	sequenceIndex := 1
+	data := make([]byte, overflowSize)
+	for i := range data {
+		data[i] = byte(i)
+	}
+	pkts, err := newPacketizer(5).packets(data) // chunkSize 1
+	require.NoError(t, err)
+
+	h := &senderHarness{}
+	s := newTestSender(h)
+	s.start(pkts)
+	for i := range overflowSize {
+		s.handleACK(makeACK(byte(i), window))
+	}
+
+	require.Equal(t, 1, h.complete)
+	assert.Empty(t, h.errs)
+	require.Len(t, h.writes, overflowSize+1) // 300 data packets + FIN
+	assert.Equal(t, byte(0xFF), h.writes[255][sequenceIndex])
+	assert.Equal(t, byte(0x00), h.writes[256][sequenceIndex])
+	assert.True(t, isDataFIN(h.writes[overflowSize]))
+}
+
 func TestSender(t *testing.T) {
 	var (
 		single = []byte{flagFirst | flagLast, 0x00, 'x'}

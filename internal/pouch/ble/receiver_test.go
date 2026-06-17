@@ -33,6 +33,32 @@ func TestReceiverCurrentACK(t *testing.T) {
 	assert.Equal(t, makeACK(0xFF, 0x04), r.currentACK())
 }
 
+func TestReceiverSeqWraparound(t *testing.T) {
+	// 300 single-byte chunks: the seq byte wraps 255 -> 0 mid-stream. The
+	// receiver must accept the wrapped seq as in-order and reassemble all
+	// 300 bytes.
+	overflowSize := 300
+	window := byte(0x04)
+	h := &receiverHarness{}
+	r := newTestReceiver(h)
+
+	data := make([]byte, overflowSize)
+	for i := range data {
+		data[i] = byte(i)
+	}
+	pkts, err := newPacketizer(5).packets(data) // chunkSize 1
+	require.NoError(t, err)
+	for _, p := range pkts {
+		require.NoError(t, r.receive(p))
+	}
+
+	require.Len(t, h.completed, 1)
+	assert.Equal(t, data, h.completed[0])
+	require.Len(t, h.sends, overflowSize)
+	assert.Equal(t, makeACK(0xFF, window), h.sends[255])
+	assert.Equal(t, makeACK(0x00, window), h.sends[256])
+}
+
 func TestReceiver(t *testing.T) {
 	ack0 := makeACK(0x00, 0x04)
 	ack1 := makeACK(0x01, 0x04)
