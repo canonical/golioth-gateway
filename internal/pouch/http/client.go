@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	nethttp "net/http"
+	neturl "net/url"
 	"time"
 
 	"github.com/canonical/connect-agent/internal/pouch"
@@ -98,7 +99,10 @@ func (s *outgoingSession) Close() error {
 }
 
 func (s *outgoingSession) do(ctx context.Context, method, path string, body []byte, readBody bool) ([]byte, error) {
-	url := s.transport.Address + "/" + path
+	url, err := neturl.JoinPath(s.transport.Address, path)
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: build url: %w", method, path, err)
+	}
 	var reqBody io.Reader
 	if body != nil {
 		reqBody = bytes.NewReader(body)

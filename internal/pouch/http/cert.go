@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	nethttp "net/http"
+	neturl "net/url"
 	"sync"
 	"time"
 )
@@ -112,7 +113,11 @@ func (s *CertSource) Init(ctx context.Context) error {
 }
 
 func (s *CertSource) fetch(ctx context.Context) ([]byte, error) {
-	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, s.address+"/"+s.path, nil)
+	url, err := neturl.JoinPath(s.address, s.path)
+	if err != nil {
+		return nil, fmt.Errorf("build url: %w", err)
+	}
+	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}

@@ -116,6 +116,37 @@ func TestCertSourceCertificate(t *testing.T) {
 	}
 }
 
+// TestCertSourceCertificate_SlashVariants_NoDoubleSlash verifies the fetch URL
+// is a single clean "/cert" regardless of a trailing slash on the address or a
+// leading slash on the configured path.
+func TestCertSourceCertificate_SlashVariants_NoDoubleSlash(t *testing.T) {
+	tests := []struct {
+		name       string
+		addrSuffix string
+		certPath   string
+	}{
+		{name: "no redundant slashes", addrSuffix: "", certPath: "cert"},
+		{name: "trailing slash on address", addrSuffix: "/", certPath: "cert"},
+		{name: "leading slash on path", addrSuffix: "", certPath: "/cert"},
+		{name: "slashes on both", addrSuffix: "/", certPath: "/cert"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/cert", r.URL.Path)
+				_, _ = w.Write([]byte("CERT"))
+			}))
+			t.Cleanup(srv.Close)
+
+			cs := pouchhttp.NewCertSource(srv.URL+tt.addrSuffix, tt.certPath,
+				pouchhttp.WithHTTPClient(srv.Client()),
+				pouchhttp.WithLogger(slog.New(slog.DiscardHandler)))
+			_, err := cs.Certificate(context.Background())
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestCertSourceInitSuccess(t *testing.T) {
 	var hits int32
 	srv := countingCertServer(t, &hits)

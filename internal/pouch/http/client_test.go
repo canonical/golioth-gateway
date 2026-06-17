@@ -90,6 +90,40 @@ func TestUplinkStashesDownlink(t *testing.T) {
 	assert.Equal(t, []byte("down"), dl)
 }
 
+// TestWriteUplink_SlashVariants_NoDoubleSlash verifies the request path is a
+// single clean "/uplink" regardless of a trailing slash on the address or a
+// leading slash on the configured path.
+func TestWriteUplink_SlashVariants_NoDoubleSlash(t *testing.T) {
+	tests := []struct {
+		name       string
+		addrSuffix string
+		uplinkPath string
+	}{
+		{name: "no redundant slashes", addrSuffix: "", uplinkPath: "uplink"},
+		{name: "trailing slash on address", addrSuffix: "/", uplinkPath: "uplink"},
+		{name: "leading slash on path", addrSuffix: "", uplinkPath: "/uplink"},
+		{name: "slashes on both", addrSuffix: "/", uplinkPath: "/uplink"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/uplink", r.URL.Path)
+				_, _ = w.Write([]byte("down"))
+			}))
+			t.Cleanup(srv.Close)
+
+			tr := &pouchhttp.DeviceTransport{
+				Client:     srv.Client(),
+				Address:    srv.URL + tt.addrSuffix,
+				UplinkPath: tt.uplinkPath,
+			}
+			sess, err := tr.Connect(context.Background())
+			require.NoError(t, err)
+			require.NoError(t, sess.WriteUplink(context.Background(), []byte("up")))
+		})
+	}
+}
+
 func TestWritePeerInfoNoOp(t *testing.T) {
 	sess, err := (&pouchhttp.DeviceTransport{Address: "http://unused"}).Connect(context.Background())
 	require.NoError(t, err)
