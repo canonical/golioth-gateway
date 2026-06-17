@@ -109,6 +109,51 @@ func TestWriteDeviceCertificateNoBody(t *testing.T) {
 	require.NoError(t, sess.WriteDeviceCertificate(context.Background(), []byte("devcert")))
 }
 
+func TestContentType(t *testing.T) {
+	tests := []struct {
+		name string
+		call func(pouch.OutgoingSession) error
+		want string
+	}{
+		{
+			name: "device certificate POST declares octet-stream",
+			call: func(s pouch.OutgoingSession) error {
+				return s.WriteDeviceCertificate(context.Background(), []byte("cert"))
+			},
+			want: "application/octet-stream",
+		},
+		{
+			name: "uplink POST declares octet-stream",
+			call: func(s pouch.OutgoingSession) error {
+				return s.WriteUplink(context.Background(), []byte("up"))
+			},
+			want: "application/octet-stream",
+		},
+		{
+			name: "broker certificate GET sends no Content-Type",
+			call: func(s pouch.OutgoingSession) error {
+				_, err := s.ReadBrokerCertificate(context.Background())
+				return err
+			},
+			want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r.Header.Get("Content-Type")
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(srv.Close)
+			sess, err := newTransport(srv).Connect(context.Background())
+			require.NoError(t, err)
+			require.NoError(t, tt.call(sess))
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestContextCancellation(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()

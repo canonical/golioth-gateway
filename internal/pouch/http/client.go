@@ -107,6 +107,9 @@ func (s *outgoingSession) do(ctx context.Context, method, path string, body []by
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: create request: %w", method, path, err)
 	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	}
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w", method, path, err)
