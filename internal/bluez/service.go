@@ -1,6 +1,7 @@
 package bluez
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -22,11 +23,11 @@ func (s *Service) UUID() UUID {
 }
 
 // DiscoverCharacteristics discovers all characteristics belonging to this service.
-func (s *Service) DiscoverCharacteristics() ([]*Characteristic, error) {
+func (s *Service) DiscoverCharacteristics(ctx context.Context) ([]*Characteristic, error) {
 	obj := s.dbusConn.Object(bluezService, "/")
 	result := make(map[dbus.ObjectPath]map[string]map[string]dbus.Variant)
 
-	if err := obj.Call(methodGetManagedObjects, 0).Store(&result); err != nil {
+	if err := obj.CallWithContext(ctx, methodGetManagedObjects, 0).Store(&result); err != nil {
 		return nil, fmt.Errorf("getting managed objects: %w", err)
 	}
 

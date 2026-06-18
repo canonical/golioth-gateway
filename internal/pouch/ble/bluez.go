@@ -1,6 +1,10 @@
 package ble
 
-import "github.com/canonical/connect-agent/internal/bluez"
+import (
+	"context"
+
+	"github.com/canonical/connect-agent/internal/bluez"
+)
 
 // This file is the BlueZ seam: the behavioral interfaces the session and
 // transport depend on, together with the bluez-backed implementations of them.
@@ -10,17 +14,17 @@ import "github.com/canonical/connect-agent/internal/bluez"
 // writes to it, and subscribes for notifications.
 type characteristic interface {
 	UUID() bluez.UUID
-	Write(data []byte) error
+	Write(ctx context.Context, data []byte) error
 	OnNotify(fn func([]byte))
-	Subscribe() error
-	Unsubscribe() error
+	Subscribe(ctx context.Context) error
+	Unsubscribe(ctx context.Context) error
 }
 
 // gattService is a discovered GATT service that can enumerate its
 // characteristics.
 type gattService interface {
 	UUID() bluez.UUID
-	DiscoverCharacteristics() ([]characteristic, error)
+	DiscoverCharacteristics(ctx context.Context) ([]characteristic, error)
 }
 
 // connection is a live link to a peripheral: its address, a signal for when it
@@ -28,16 +32,16 @@ type gattService interface {
 type connection interface {
 	Address() string
 	Done() <-chan struct{}
-	Disconnect() error
-	DiscoverServices() ([]gattService, error)
+	Disconnect(ctx context.Context) error
+	DiscoverServices(ctx context.Context) ([]gattService, error)
 }
 
 // scanner drives peripheral discovery and surfaces connect/disconnect events.
 type scanner interface {
 	OnConnect(fn func(connection))
 	OnDisconnect(fn func(connection, error))
-	StartScan(filter bluez.ScanFilter) error
-	StopScan() error
+	StartScan(ctx context.Context, filter bluez.ScanFilter) error
+	StopScan(ctx context.Context) error
 }
 
 // --- bluez-backed implementations ---
@@ -45,8 +49,8 @@ type scanner interface {
 // bluezService adapts *bluez.Service to gattService.
 type bluezService struct{ *bluez.Service }
 
-func (s bluezService) DiscoverCharacteristics() ([]characteristic, error) {
-	chars, err := s.Service.DiscoverCharacteristics()
+func (s bluezService) DiscoverCharacteristics(ctx context.Context) ([]characteristic, error) {
+	chars, err := s.Service.DiscoverCharacteristics(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -62,8 +66,8 @@ type bluezConn struct{ *bluez.Connection }
 
 func (c bluezConn) Address() string { return string(c.Connection.Device().Address()) }
 
-func (c bluezConn) DiscoverServices() ([]gattService, error) {
-	svcs, err := c.Connection.DiscoverServices()
+func (c bluezConn) DiscoverServices(ctx context.Context) ([]gattService, error) {
+	svcs, err := c.Connection.DiscoverServices(ctx)
 	if err != nil {
 		return nil, err
 	}

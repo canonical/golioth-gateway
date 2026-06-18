@@ -60,8 +60,8 @@ type IncomingSession struct {
 
 // newIncomingSession discovers the Pouch GATT service and characteristics
 // on conn and returns a session wired to them.
-func newIncomingSession(conn connection, logger *slog.Logger) (*IncomingSession, error) {
-	services, err := conn.DiscoverServices()
+func newIncomingSession(ctx context.Context, conn connection, logger *slog.Logger) (*IncomingSession, error) {
+	services, err := conn.DiscoverServices(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("discover services: %w", err)
 	}
@@ -76,7 +76,7 @@ func newIncomingSession(conn connection, logger *slog.Logger) (*IncomingSession,
 		return nil, fmt.Errorf("pouch service not found on %s", conn.Address())
 	}
 
-	chars, err := pouchService.DiscoverCharacteristics()
+	chars, err := pouchService.DiscoverCharacteristics(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("discover characteristics: %w", err)
 	}
@@ -174,7 +174,11 @@ func (s *IncomingSession) Close() error {
 	s.closeOnce.Do(func() {
 		close(s.closed)
 	})
-	if err := s.conn.Disconnect(); err != nil {
+	// Close has no caller ctx, and teardown must reach BlueZ even when the
+	// session ended via cancellation. Use a fresh, bounded context.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.conn.Disconnect(ctx); err != nil {
 		s.logger.Warn("disconnect", "address", s.conn.Address(), "error", err)
 	}
 	return nil
@@ -195,7 +199,7 @@ func (s *IncomingSession) recvFromChar(ctx context.Context, ch characteristic) (
 	done := make(chan result, 1)
 
 	rcv := newReceiver(gatewayWindowSize,
-		func(a []byte) error { return ch.Write(a) },
+		func(a []byte) error { return ch.Write(ctx, a) },
 		func(payload []byte) {
 			select {
 			case done <- result{payload: payload}:
@@ -213,11 +217,15 @@ func (s *IncomingSession) recvFromChar(ctx context.Context, ch characteristic) (
 		}
 	})
 
-	if err := ch.Subscribe(); err != nil {
+	if err := ch.Subscribe(ctx); err != nil {
 		return nil, fmt.Errorf("subscribe: %w", err)
 	}
 	defer func() {
-		if err := ch.Unsubscribe(); err != nil {
+		// Detach from ctx: on cancellation we still need StopNotify to reach
+		// BlueZ, or the notification session leaks while the daemon runs on.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := ch.Unsubscribe(cleanupCtx); err != nil {
 			s.logger.Warn("unsubscribe failed", "error", err)
 		}
 	}()
@@ -225,7 +233,7 @@ func (s *IncomingSession) recvFromChar(ctx context.Context, ch characteristic) (
 	// Opening ACK; retransmitted by the ticker below. Write failures are
 	// expected and transient (sender may not be open yet) — log and retry.
 	sendACK := func() {
-		if err := ch.Write(rcv.currentACK()); err != nil {
+		if err := ch.Write(ctx, rcv.currentACK()); err != nil {
 			s.logger.Debug("ack write failed; will retransmit", "error", err)
 		}
 	}
@@ -260,7 +268,7 @@ func (s *IncomingSession) sendOnChar(ctx context.Context, ch characteristic, dat
 	done := make(chan error, 1)
 
 	snd := newSender(s.logger,
-		func(p []byte) error { return ch.Write(p) },
+		func(p []byte) error { return ch.Write(ctx, p) },
 		func() {
 			select {
 			case done <- nil:
@@ -279,11 +287,13 @@ func (s *IncomingSession) sendOnChar(ctx context.Context, ch characteristic, dat
 		snd.handleACK(data)
 	})
 
-	if err := ch.Subscribe(); err != nil {
+	if err := ch.Subscribe(ctx); err != nil {
 		return fmt.Errorf("subscribe: %w", err)
 	}
 	defer func() {
-		if err := ch.Unsubscribe(); err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := ch.Unsubscribe(cleanupCtx); err != nil {
 			s.logger.Warn("unsubscribe failed", "error", err)
 		}
 	}()

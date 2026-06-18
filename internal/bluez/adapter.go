@@ -1,6 +1,7 @@
 package bluez
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -67,13 +68,13 @@ type Adapter struct {
 }
 
 // NewAdapter initializes the BLE adapter with the given options.
-func NewAdapter(opts ...AdapterOption) (*Adapter, error) {
+func NewAdapter(ctx context.Context, opts ...AdapterOption) (*Adapter, error) {
 	conn, err := dbus.SystemBus()
 	if err != nil {
 		return nil, fmt.Errorf("connecting to system D-Bus: %w", err)
 	}
 
-	adapterPath, err := findAdapterPath(conn)
+	adapterPath, err := findAdapterPath(ctx, conn)
 	if err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("finding BLE adapter: %w", err)
@@ -93,12 +94,12 @@ func NewAdapter(opts ...AdapterOption) (*Adapter, error) {
 		opt(a)
 	}
 
-	if err := a.registerAgent(); err != nil {
+	if err := a.registerAgent(ctx); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("registering BLE agent: %w", err)
 	}
 
-	if err := a.subscribeSignals(); err != nil {
+	if err := a.registerSignalMatches(); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("subscribing to D-Bus signals: %w", err)
 	}
@@ -118,31 +119,40 @@ func (a *Adapter) OnDisconnect(fn func(*Connection, error)) {
 
 // StartScan begins scanning for peripherals matching the given filter.
 // Discovered peripherals that match the filter are connected to automatically.
-// Already-known devices matching the filter are connected to immediately.
-func (a *Adapter) StartScan(filter ScanFilter) error {
+// Already-known devices matching the filter are connected to immediately. ctx
+// bounds the scan and every connect/pair operation it drives.
+func (a *Adapter) StartScan(ctx context.Context, filter ScanFilter) error {
 	a.filter = filter
 
 	filterMap := map[string]interface{}{
 		"Transport": "le",
 	}
 
-	if err := a.adapterObj.Call(methodSetDiscoveryFilter, 0, filterMap).Err; err != nil {
+	if err := a.adapterObj.CallWithContext(ctx, methodSetDiscoveryFilter, 0, filterMap).Err; err != nil {
 		return fmt.Errorf("setting discovery filter: %w", err)
 	}
 
-	if err := a.adapterObj.Call(methodStartDiscovery, 0).Err; err != nil {
+	if err := a.adapterObj.CallWithContext(ctx, methodStartDiscovery, 0).Err; err != nil {
 		return fmt.Errorf("starting discovery: %w", err)
 	}
 
+	// Begin dispatching D-Bus signals now that scanning has started, bound to
+	// ctx. Signals that arrive before this channel is registered are dropped,
+	// but that is harmless: discovery has only just begun, and connectKnownDevices
+	// sweeps any peripherals BlueZ already knew about.
+	ch := make(chan *dbus.Signal, 64)
+	a.conn.Signal(ch)
+	go a.dispatchSignals(ctx, ch)
+
 	// Connect to any already-known devices that match the filter.
-	go a.connectKnownDevices()
+	go a.connectKnownDevices(ctx)
 
 	return nil
 }
 
 // StopScan stops scanning for peripherals.
-func (a *Adapter) StopScan() error {
-	if err := a.adapterObj.Call(methodStopDiscovery, 0).Err; err != nil {
+func (a *Adapter) StopScan(ctx context.Context) error {
+	if err := a.adapterObj.CallWithContext(ctx, methodStopDiscovery, 0).Err; err != nil {
 		return fmt.Errorf("stopping discovery: %w", err)
 	}
 	return nil
@@ -150,11 +160,11 @@ func (a *Adapter) StopScan() error {
 
 // findAdapterPath returns the D-Bus object path of the first available
 // org.bluez.Adapter1 object.
-func findAdapterPath(conn *dbus.Conn) (dbus.ObjectPath, error) {
+func findAdapterPath(ctx context.Context, conn *dbus.Conn) (dbus.ObjectPath, error) {
 	obj := conn.Object(bluezService, "/")
 	result := make(map[dbus.ObjectPath]map[string]map[string]dbus.Variant)
 
-	if err := obj.Call(methodGetManagedObjects, 0).Store(&result); err != nil {
+	if err := obj.CallWithContext(ctx, methodGetManagedObjects, 0).Store(&result); err != nil {
 		return "", fmt.Errorf("getting managed objects: %w", err)
 	}
 
@@ -167,9 +177,10 @@ func findAdapterPath(conn *dbus.Conn) (dbus.ObjectPath, error) {
 	return "", errors.New("no BLE adapter found")
 }
 
-// subscribeSignals registers for the D-Bus signals needed to track device
-// connections and property changes, then dispatches them in a goroutine.
-func (a *Adapter) subscribeSignals() error {
+// registerSignalMatches registers for the D-Bus signals needed to track device
+// connections and property changes. Dispatch begins in StartScan, bound to its
+// ctx.
+func (a *Adapter) registerSignalMatches() error {
 	if err := a.conn.AddMatchSignal(
 		dbus.WithMatchInterface(dbusObjectManager),
 		dbus.WithMatchMember("InterfacesAdded"),
@@ -191,32 +202,36 @@ func (a *Adapter) subscribeSignals() error {
 		return err
 	}
 
-	ch := make(chan *dbus.Signal, 64)
-	a.conn.Signal(ch)
-
-	go a.dispatchSignals(ch)
-
 	return nil
 }
 
 // dispatchSignals processes incoming D-Bus signals and routes them to the
-// appropriate handlers.
-func (a *Adapter) dispatchSignals(ch <-chan *dbus.Signal) {
-	for sig := range ch {
-		switch sig.Name {
-		case dbusInterfacesAdded:
-			a.handleInterfacesAdded(sig)
-		case dbusInterfacesRemoved:
-			a.handleInterfacesRemoved(sig)
-		case dbusPropertiesChanged:
-			a.handlePropertiesChanged(sig)
+// appropriate handlers until ctx is cancelled or the signal channel closes.
+func (a *Adapter) dispatchSignals(ctx context.Context, ch chan *dbus.Signal) {
+	defer a.conn.RemoveSignal(ch)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case sig, ok := <-ch:
+			if !ok {
+				return
+			}
+			switch sig.Name {
+			case dbusInterfacesAdded:
+				a.handleInterfacesAdded(ctx, sig)
+			case dbusInterfacesRemoved:
+				a.handleInterfacesRemoved(ctx, sig)
+			case dbusPropertiesChanged:
+				a.handlePropertiesChanged(ctx, sig)
+			}
 		}
 	}
 }
 
 // handleInterfacesAdded fires when BlueZ discovers a new object — e.g. a
 // peripheral has been found during scanning.
-func (a *Adapter) handleInterfacesAdded(sig *dbus.Signal) {
+func (a *Adapter) handleInterfacesAdded(ctx context.Context, sig *dbus.Signal) {
 	if len(sig.Body) < 2 {
 		return
 	}
@@ -247,16 +262,16 @@ func (a *Adapter) handleInterfacesAdded(sig *dbus.Signal) {
 
 	connected, _ := props["Connected"].Value().(bool)
 	if connected {
-		a.handleDeviceConnected(path, props)
+		a.handleDeviceConnected(ctx, path, props)
 		return
 	}
 
-	a.tryConnect(path)
+	a.tryConnect(ctx, path)
 }
 
 // handleInterfacesRemoved fires when a BlueZ object is removed — e.g. a
 // peripheral has disconnected and its object has been cleaned up.
-func (a *Adapter) handleInterfacesRemoved(sig *dbus.Signal) {
+func (a *Adapter) handleInterfacesRemoved(ctx context.Context, sig *dbus.Signal) {
 	if len(sig.Body) < 2 {
 		return
 	}
@@ -273,7 +288,7 @@ func (a *Adapter) handleInterfacesRemoved(sig *dbus.Signal) {
 
 	for _, iface := range interfaces {
 		if iface == bluezDevice {
-			a.handleDeviceDisconnected(path, nil)
+			a.handleDeviceDisconnected(ctx, path, nil)
 			return
 		}
 	}
@@ -281,7 +296,7 @@ func (a *Adapter) handleInterfacesRemoved(sig *dbus.Signal) {
 
 // handlePropertiesChanged fires when a property on a BlueZ object changes.
 // It handles both device connection state changes and characteristic notifications.
-func (a *Adapter) handlePropertiesChanged(sig *dbus.Signal) {
+func (a *Adapter) handlePropertiesChanged(ctx context.Context, sig *dbus.Signal) {
 	if len(sig.Body) < 2 {
 		return
 	}
@@ -298,13 +313,13 @@ func (a *Adapter) handlePropertiesChanged(sig *dbus.Signal) {
 
 	switch iface {
 	case bluezDevice:
-		a.handleDevicePropertiesChanged(sig.Path, changed)
+		a.handleDevicePropertiesChanged(ctx, sig.Path, changed)
 	case bluezGattCharacteristic:
 		a.handleCharacteristicPropertiesChanged(sig.Path, changed)
 	}
 }
 
-func (a *Adapter) handleDevicePropertiesChanged(path dbus.ObjectPath, changed map[string]dbus.Variant) {
+func (a *Adapter) handleDevicePropertiesChanged(ctx context.Context, path dbus.ObjectPath, changed map[string]dbus.Variant) {
 	if connectedVariant, ok := changed["Connected"]; ok {
 		connected, ok := connectedVariant.Value().(bool)
 		if !ok {
@@ -321,16 +336,16 @@ func (a *Adapter) handleDevicePropertiesChanged(path dbus.ObjectPath, changed ma
 			// connectDevice drives handleDeviceConnected after Connect returns.
 			if !initiating {
 				go func() {
-					props, err := a.fetchDeviceProps(path)
+					props, err := a.fetchDeviceProps(ctx, path)
 					if err != nil {
 						a.logger.Warn("fetch device props on connect", "path", path, "error", err)
 						return
 					}
-					a.handleDeviceConnected(path, props)
+					a.handleDeviceConnected(ctx, path, props)
 				}()
 			}
 		} else {
-			a.handleDeviceDisconnected(path, nil)
+			a.handleDeviceDisconnected(ctx, path, nil)
 		}
 	}
 
@@ -356,7 +371,7 @@ func (a *Adapter) handleDevicePropertiesChanged(path dbus.ObjectPath, changed ma
 	// caller declares via ScanFilter.ReconnectTriggers.
 	for _, prop := range a.filter.ReconnectTriggers {
 		if _, ok := changed[prop]; ok {
-			a.tryConnect(path)
+			a.tryConnect(ctx, path)
 			break
 		}
 	}
@@ -390,7 +405,7 @@ func (a *Adapter) unregisterCharacteristic(c *Characteristic) {
 // handleDeviceConnected creates a Connection, pairs if necessary, then calls
 // the OnConnect callback. Pairing is performed before OnConnect so the caller
 // always receives a fully secured connection.
-func (a *Adapter) handleDeviceConnected(path dbus.ObjectPath, props map[string]dbus.Variant) {
+func (a *Adapter) handleDeviceConnected(ctx context.Context, path dbus.ObjectPath, props map[string]dbus.Variant) {
 	if !a.deviceMatchesFilter(path, props) {
 		return
 	}
@@ -426,7 +441,7 @@ func (a *Adapter) handleDeviceConnected(path dbus.ObjectPath, props map[string]d
 		obj := a.conn.Object(bluezService, path)
 
 		if !paired && !bonded && a.securityLevel >= SecurityLevel4 {
-			if err := obj.Call(methodDevicePair, 0).Err; err != nil {
+			if err := obj.CallWithContext(ctx, methodDevicePair, 0).Err; err != nil {
 				a.removeConnection(path)
 				return
 			}
@@ -436,7 +451,7 @@ func (a *Adapter) handleDeviceConnected(path dbus.ObjectPath, props map[string]d
 		// especially after pairing. If services are already resolved, fire
 		// onConnect now; otherwise it fires when ServicesResolved=true arrives.
 		fresh := make(map[string]dbus.Variant)
-		if err := obj.Call(methodGetAll, 0, bluezDevice).Store(&fresh); err == nil {
+		if err := obj.CallWithContext(ctx, methodGetAll, 0, bluezDevice).Store(&fresh); err == nil {
 			if resolved, _ := fresh["ServicesResolved"].Value().(bool); resolved {
 				conn.servicesResolved.Store(true)
 				a.fireOnConnect(conn)
@@ -448,11 +463,11 @@ func (a *Adapter) handleDeviceConnected(path dbus.ObjectPath, props map[string]d
 // connectKnownDevices iterates all devices already known to BlueZ and connects
 // to any that match the scan filter. This handles the case where a device was
 // cached by BlueZ before scanning started and won't emit InterfacesAdded.
-func (a *Adapter) connectKnownDevices() {
+func (a *Adapter) connectKnownDevices(ctx context.Context) {
 	obj := a.conn.Object(bluezService, "/")
 	result := make(map[dbus.ObjectPath]map[string]map[string]dbus.Variant)
 
-	if err := obj.Call(methodGetManagedObjects, 0).Store(&result); err != nil {
+	if err := obj.CallWithContext(ctx, methodGetManagedObjects, 0).Store(&result); err != nil {
 		return
 	}
 
@@ -471,18 +486,18 @@ func (a *Adapter) connectKnownDevices() {
 		}
 
 		if connected, _ := props["Connected"].Value().(bool); connected {
-			a.handleDeviceConnected(path, props)
+			a.handleDeviceConnected(ctx, path, props)
 			return
 		}
 
-		a.tryConnect(path)
+		a.tryConnect(ctx, path)
 	}
 }
 
 // connectDevice calls org.bluez.Device1.Connect on the given device path.
-func (a *Adapter) connectDevice(path dbus.ObjectPath) {
+func (a *Adapter) connectDevice(ctx context.Context, path dbus.ObjectPath) {
 	obj := a.conn.Object(bluezService, path)
-	if err := obj.Call(methodDeviceConnect, 0).Err; err != nil {
+	if err := obj.CallWithContext(ctx, methodDeviceConnect, 0).Err; err != nil {
 		a.logger.Error("failed to connect", "path", path, "error", err)
 		return
 	}
@@ -492,19 +507,19 @@ func (a *Adapter) connectDevice(path dbus.ObjectPath) {
 	// — rather than from the Connected signal, which BlueZ emits while Connect
 	// is still in flight — to keep connect → pair sequential.
 	result := make(map[string]dbus.Variant)
-	if err := obj.Call(methodGetAll, 0, bluezDevice).Store(&result); err != nil {
+	if err := obj.CallWithContext(ctx, methodGetAll, 0, bluezDevice).Store(&result); err != nil {
 		a.logger.Error("reading device properties after connect", "path", path, "error", err)
 		return
 	}
-	a.handleDeviceConnected(path, result)
+	a.handleDeviceConnected(ctx, path, result)
 }
 
 // fetchDeviceProps returns the current org.bluez.Device1 property snapshot
 // for the given path, or an error if BlueZ no longer knows the device or
 // the GetAll call fails. Callers decide whether and how to log.
-func (a *Adapter) fetchDeviceProps(path dbus.ObjectPath) (map[string]dbus.Variant, error) {
+func (a *Adapter) fetchDeviceProps(ctx context.Context, path dbus.ObjectPath) (map[string]dbus.Variant, error) {
 	result := make(map[string]dbus.Variant)
-	if err := a.conn.Object(bluezService, path).Call(methodGetAll, 0, bluezDevice).Store(&result); err != nil {
+	if err := a.conn.Object(bluezService, path).CallWithContext(ctx, methodGetAll, 0, bluezDevice).Store(&result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -514,7 +529,7 @@ func (a *Adapter) fetchDeviceProps(path dbus.ObjectPath) (map[string]dbus.Varian
 // connecting. The filter check runs against freshly-fetched props so the
 // ServiceUUID gate enforces on every path that lands here — including RSSI
 // updates from devices we never saw at discovery time.
-func (a *Adapter) tryConnect(path dbus.ObjectPath) {
+func (a *Adapter) tryConnect(ctx context.Context, path dbus.ObjectPath) {
 	a.connMu.RLock()
 	_, connected := a.connections[path]
 	a.connMu.RUnlock()
@@ -537,7 +552,7 @@ func (a *Adapter) tryConnect(path dbus.ObjectPath) {
 			a.connectingMu.Unlock()
 		}()
 
-		props, err := a.fetchDeviceProps(path)
+		props, err := a.fetchDeviceProps(ctx, path)
 		if err != nil {
 			a.logger.Warn("fetch device props for reconnect", "path", path, "error", err)
 			return
@@ -546,7 +561,7 @@ func (a *Adapter) tryConnect(path dbus.ObjectPath) {
 			return
 		}
 
-		a.connectDevice(path)
+		a.connectDevice(ctx, path)
 	}()
 }
 
@@ -620,7 +635,7 @@ func (a *Adapter) removeConnection(path dbus.ObjectPath) *Connection {
 }
 
 // handleDeviceDisconnected removes the Connection and calls the OnDisconnect callback.
-func (a *Adapter) handleDeviceDisconnected(path dbus.ObjectPath, reason error) {
+func (a *Adapter) handleDeviceDisconnected(ctx context.Context, path dbus.ObjectPath, reason error) {
 	conn := a.removeConnection(path)
 	if conn == nil {
 		return
@@ -633,7 +648,7 @@ func (a *Adapter) handleDeviceDisconnected(path dbus.ObjectPath, reason error) {
 		a.logger.Info("stale bond detected, removing device", "path", path)
 		go func() {
 			adapterObj := a.conn.Object(bluezService, a.adapterPath)
-			err := adapterObj.Call(methodRemoveDevice, 0, path).Err
+			err := adapterObj.CallWithContext(ctx, methodRemoveDevice, 0, path).Err
 			if err != nil {
 				a.logger.Error("failed to remove device", "path", path, "error", err)
 			} else {

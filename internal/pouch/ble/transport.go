@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/canonical/connect-agent/internal/bluez"
 	"github.com/canonical/connect-agent/internal/pouch"
@@ -61,12 +62,16 @@ func (t *BrokerTransport) Listen(ctx context.Context) (<-chan pouch.IncomingSess
 
 	go func() {
 		<-ctx.Done()
-		if err := t.adapter.StopScan(); err != nil {
+		// ctx is done, so StopScan must run on a fresh bounded context or the
+		// StopDiscovery call would no-op against the cancelled ctx.
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := t.adapter.StopScan(stopCtx); err != nil {
 			t.logger.Warn("stop scan", "error", err)
 		}
 	}()
 
-	if err := t.adapter.StartScan(bluez.ScanFilter{
+	if err := t.adapter.StartScan(ctx, bluez.ScanFilter{
 		ServiceUUID:       serviceUUID,
 		ServiceDataAccept: pouchSyncRequested,
 		PeripheralMACs:    t.peripheralMACs,
@@ -83,14 +88,19 @@ func (t *BrokerTransport) Listen(ctx context.Context) (<-chan pouch.IncomingSess
 
 func (t *BrokerTransport) handleConnection(ctx context.Context, conn connection, ch chan<- pouch.IncomingSession) error {
 	t.logger.Info("peer connected", "address", conn.Address())
-	sess, err := newIncomingSession(conn, t.logger)
+	sess, err := newIncomingSession(ctx, conn, t.logger)
 	if err != nil {
-		_ = conn.Disconnect()
+		// conn teardown has no caller ctx here; use a fresh bounded one.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = conn.Disconnect(cleanupCtx)
 		return fmt.Errorf("create session: %w", err)
 	}
 	select {
 	case <-ctx.Done():
-		_ = conn.Disconnect()
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = conn.Disconnect(cleanupCtx)
 		return nil
 	case ch <- sess:
 		return nil

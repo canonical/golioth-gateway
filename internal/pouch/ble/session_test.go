@@ -66,7 +66,7 @@ func TestNewIncomingSession(t *testing.T) {
 			conn := newFakeConn()
 			conn.services = []gattService{&fakeService{uuid: tc.serviceUUID, chars: list}}
 
-			s, err := newIncomingSession(conn, slogDiscard())
+			s, err := newIncomingSession(context.Background(), conn, slogDiscard())
 			if tc.wantErr != nil {
 				require.EqualError(t, err, tc.wantErr.Error())
 				return
@@ -194,6 +194,45 @@ func TestCloseIdempotent(t *testing.T) {
 	require.NoError(t, s.Close())
 	require.NoError(t, s.Close())
 	assert.Equal(t, 2, conn.disconnectCount()) // Disconnect attempted each Close; closed chan guarded by Once
+}
+
+func TestRecvFromCharCleanupUsesLiveCtxAfterCancel(t *testing.T) {
+	chars := allChars()
+	conn := newFakeConn()
+	s := newTestSession(chars, conn)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	// Cancel before the receive starts so recvFromChar returns immediately on
+	// ctx.Done() and runs its Unsubscribe defer.
+	cancel()
+
+	_, err := s.recvFromChar(ctx, chars[infoUUID])
+	require.ErrorIs(t, err, context.Canceled)
+
+	info := chars[infoUUID]
+	info.mu.Lock()
+	defer info.mu.Unlock()
+	require.Equal(t, 1, info.unsubscribed, "Unsubscribe must run on cleanup")
+	assert.NoError(t, info.unsubCtxErr,
+		"Unsubscribe must receive a live ctx, not the cancelled parent")
+}
+
+func TestSendOnCharCleanupUsesLiveCtxAfterCancel(t *testing.T) {
+	chars := allChars()
+	conn := newFakeConn()
+	s := newTestSession(chars, conn)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := s.sendOnChar(ctx, chars[downlinkUUID], []byte{0x01, 0x02}, downlinkMTU)
+	require.ErrorIs(t, err, context.Canceled)
+
+	dc := chars[downlinkUUID]
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+	require.Equal(t, 1, dc.unsubscribed, "Unsubscribe must run on cleanup")
+	assert.NoError(t, dc.unsubCtxErr,
+		"Unsubscribe must receive a live ctx, not the cancelled parent")
 }
 
 var errSubscribe = errors.New("subscribe failed")

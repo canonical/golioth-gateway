@@ -1,6 +1,7 @@
 package ble
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -54,19 +55,21 @@ func slogDiscard() *slog.Logger {
 // fakeChar is a controllable characteristic. Writes are recorded; notifications
 // are injected by the test via notify().
 type fakeChar struct {
-	uuid       bluez.UUID
-	mu         sync.Mutex
-	writes     [][]byte
-	onNotify   func([]byte)
-	subscribed int
-	subErr     error
-	writeErr   error
-	onWrite    func([]byte) error // optional hook, runs after recording
+	uuid         bluez.UUID
+	mu           sync.Mutex
+	writes       [][]byte
+	onNotify     func([]byte)
+	subscribed   int
+	unsubscribed int
+	unsubCtxErr  error // ctx.Err() observed at Unsubscribe time
+	subErr       error
+	writeErr     error
+	onWrite      func([]byte) error // optional hook, runs after recording
 }
 
 func (c *fakeChar) UUID() bluez.UUID { return c.uuid }
 
-func (c *fakeChar) Write(data []byte) error {
+func (c *fakeChar) Write(_ context.Context, data []byte) error {
 	c.mu.Lock()
 	c.writes = append(c.writes, append([]byte(nil), data...))
 	hook := c.onWrite
@@ -86,14 +89,20 @@ func (c *fakeChar) OnNotify(fn func([]byte)) {
 	c.mu.Unlock()
 }
 
-func (c *fakeChar) Subscribe() error {
+func (c *fakeChar) Subscribe(_ context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.subscribed++
 	return c.subErr
 }
 
-func (c *fakeChar) Unsubscribe() error { return nil }
+func (c *fakeChar) Unsubscribe(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.unsubscribed++
+	c.unsubCtxErr = ctx.Err()
+	return nil
+}
 
 // notify delivers a notification to the registered handler.
 func (c *fakeChar) notify(data []byte) {
@@ -119,27 +128,32 @@ type fakeService struct {
 }
 
 func (s *fakeService) UUID() bluez.UUID { return s.uuid }
-func (s *fakeService) DiscoverCharacteristics() ([]characteristic, error) {
+func (s *fakeService) DiscoverCharacteristics(_ context.Context) ([]characteristic, error) {
 	return s.chars, s.err
 }
 
 // fakeConn implements connection.
 type fakeConn struct {
-	addr        string
-	services    []gattService
-	servicesErr error
-	done        chan struct{}
-	disconnects atomic.Int32
+	addr             string
+	services         []gattService
+	servicesErr      error
+	done             chan struct{}
+	disconnects      atomic.Int32
+	disconnectCtxErr error // ctx.Err() observed at the last Disconnect
 }
 
 func newFakeConn() *fakeConn {
 	return &fakeConn{addr: "AA:BB:CC:DD:EE:FF", done: make(chan struct{})}
 }
-func (c *fakeConn) Address() string       { return c.addr }
+func (c *fakeConn) Address() string      { return c.addr }
 func (c *fakeConn) Done() <-chan struct{} { return c.done }
-func (c *fakeConn) Disconnect() error     { c.disconnects.Add(1); return nil }
-func (c *fakeConn) disconnectCount() int  { return int(c.disconnects.Load()) }
-func (c *fakeConn) DiscoverServices() ([]gattService, error) {
+func (c *fakeConn) Disconnect(ctx context.Context) error {
+	c.disconnects.Add(1)
+	c.disconnectCtxErr = ctx.Err()
+	return nil
+}
+func (c *fakeConn) disconnectCount() int { return int(c.disconnects.Load()) }
+func (c *fakeConn) DiscoverServices(_ context.Context) ([]gattService, error) {
 	return c.services, c.servicesErr
 }
 
@@ -165,9 +179,9 @@ type fakeScanner struct {
 
 func (a *fakeScanner) OnConnect(fn func(connection))           { a.onConnect = fn }
 func (a *fakeScanner) OnDisconnect(fn func(connection, error)) { a.onDisconnect = fn }
-func (a *fakeScanner) StartScan(filter bluez.ScanFilter) error {
+func (a *fakeScanner) StartScan(_ context.Context, filter bluez.ScanFilter) error {
 	a.filter = filter
 	return a.startErr
 }
-func (a *fakeScanner) StopScan() error { a.stopped.Add(1); return nil }
-func (a *fakeScanner) stopCount() int  { return int(a.stopped.Load()) }
+func (a *fakeScanner) StopScan(_ context.Context) error { a.stopped.Add(1); return nil }
+func (a *fakeScanner) stopCount() int                   { return int(a.stopped.Load()) }

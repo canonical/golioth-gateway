@@ -1,6 +1,7 @@
 package bluez
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -26,9 +27,9 @@ func (c *Connection) Done() <-chan struct{} {
 }
 
 // Disconnect tears down the BLE connection to the peripheral.
-func (c *Connection) Disconnect() error {
+func (c *Connection) Disconnect(ctx context.Context) error {
 	obj := c.dbusConn.Object(bluezService, c.path)
-	if err := obj.Call(methodDeviceDisconnect, 0).Err; err != nil {
+	if err := obj.CallWithContext(ctx, methodDeviceDisconnect, 0).Err; err != nil {
 		return fmt.Errorf("disconnecting device: %w", err)
 	}
 	return nil
@@ -40,7 +41,7 @@ func (c *Connection) Device() *Device {
 }
 
 // DiscoverServices discovers all GATT services on the peripheral.
-func (c *Connection) DiscoverServices() ([]*Service, error) {
+func (c *Connection) DiscoverServices(ctx context.Context) ([]*Service, error) {
 	select {
 	case <-c.done:
 		return nil, fmt.Errorf("device disconnected")
@@ -50,7 +51,7 @@ func (c *Connection) DiscoverServices() ([]*Service, error) {
 	obj := c.dbusConn.Object(bluezService, "/")
 	result := make(map[dbus.ObjectPath]map[string]map[string]dbus.Variant)
 
-	if err := obj.Call(methodGetManagedObjects, 0).Store(&result); err != nil {
+	if err := obj.CallWithContext(ctx, methodGetManagedObjects, 0).Store(&result); err != nil {
 		return nil, fmt.Errorf("getting managed objects: %w", err)
 	}
 

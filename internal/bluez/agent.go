@@ -1,7 +1,9 @@
 package bluez
 
 import (
+	"context"
 	"fmt"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -23,9 +25,12 @@ func (a *agent) RequestConfirmation(device dbus.ObjectPath, passkey uint32) *dbu
 		obj: a.adapter.conn.Object(bluezService, device),
 	}
 
-	// Fetch device properties so the handler has access to address/name.
+	// BlueZ invokes this during pairing on the D-Bus dispatch thread; bound the
+	// property read so a hung BlueZ cannot stall pairing indefinitely.
+	gctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	props := make(map[string]dbus.Variant)
-	_ = dev.obj.Call(methodGetAll, 0, bluezDevice).Store(&props)
+	_ = dev.obj.CallWithContext(gctx, methodGetAll, 0, bluezDevice).Store(&props)
 	dev.props = props
 
 	if !a.adapter.passkey(dev, passkey) {
@@ -74,7 +79,7 @@ func (a *agent) Cancel() *dbus.Error {
 }
 
 // registerAgent exports the agent object on D-Bus and registers it with BlueZ.
-func (a *Adapter) registerAgent() error {
+func (a *Adapter) registerAgent(ctx context.Context) error {
 	ag := &agent{adapter: a}
 
 	if err := a.conn.ExportAll(ag, agentPath, bluezAgent); err != nil {
@@ -82,11 +87,11 @@ func (a *Adapter) registerAgent() error {
 	}
 
 	agentManager := a.conn.Object(bluezService, "/org/bluez")
-	if err := agentManager.Call(methodRegisterAgent, 0, agentPath, agentCapability).Err; err != nil {
+	if err := agentManager.CallWithContext(ctx, methodRegisterAgent, 0, agentPath, agentCapability).Err; err != nil {
 		return fmt.Errorf("registering agent: %w", err)
 	}
 
-	if err := agentManager.Call(methodRequestDefault, 0, agentPath).Err; err != nil {
+	if err := agentManager.CallWithContext(ctx, methodRequestDefault, 0, agentPath).Err; err != nil {
 		return fmt.Errorf("setting default agent: %w", err)
 	}
 

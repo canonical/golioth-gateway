@@ -1,6 +1,7 @@
 package bluez
 
 import (
+	"context"
 	"fmt"
 	"sync"
 
@@ -28,12 +29,12 @@ func (c *Characteristic) UUID() UUID {
 }
 
 // Read reads the current value of the characteristic.
-func (c *Characteristic) Read() ([]byte, error) {
+func (c *Characteristic) Read(ctx context.Context) ([]byte, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
 
 	var value []byte
-	if err := c.obj.Call(methodCharRead, 0, map[string]interface{}{}).Store(&value); err != nil {
+	if err := c.obj.CallWithContext(ctx, methodCharRead, 0, map[string]interface{}{}).Store(&value); err != nil {
 		return nil, fmt.Errorf("reading characteristic: %w", err)
 	}
 	return value, nil
@@ -44,12 +45,12 @@ func (c *Characteristic) Read() ([]byte, error) {
 // reliability layered on top via sliding-window ACKs; a write-with-response
 // would turn the peer's expected transient errors (e.g. an ACK arriving before
 // the peer is ready for it) into fatal ATT errors.
-func (c *Characteristic) Write(data []byte) error {
+func (c *Characteristic) Write(ctx context.Context, data []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 
 	opts := map[string]interface{}{"type": "command"}
-	if err := c.obj.Call(methodCharWrite, 0, data, opts).Err; err != nil {
+	if err := c.obj.CallWithContext(ctx, methodCharWrite, 0, data, opts).Err; err != nil {
 		return fmt.Errorf("writing characteristic: %w", err)
 	}
 	return nil
@@ -57,11 +58,11 @@ func (c *Characteristic) Write(data []byte) error {
 
 // Subscribe enables notifications for the characteristic.
 // The handler registered with OnNotify will be called when the value changes.
-func (c *Characteristic) Subscribe() error {
+func (c *Characteristic) Subscribe(ctx context.Context) error {
 	c.subscribeMu.Lock()
 	defer c.subscribeMu.Unlock()
 
-	if err := c.obj.Call(methodCharStartNotify, 0).Err; err != nil {
+	if err := c.obj.CallWithContext(ctx, methodCharStartNotify, 0).Err; err != nil {
 		return fmt.Errorf("starting notifications: %w", err)
 	}
 
@@ -71,8 +72,8 @@ func (c *Characteristic) Subscribe() error {
 }
 
 // Unsubscribe disables notifications for the characteristic.
-func (c *Characteristic) Unsubscribe() error {
-	if err := c.obj.Call(methodCharStopNotify, 0).Err; err != nil {
+func (c *Characteristic) Unsubscribe(ctx context.Context) error {
+	if err := c.obj.CallWithContext(ctx, methodCharStopNotify, 0).Err; err != nil {
 		return fmt.Errorf("stopping notifications: %w", err)
 	}
 

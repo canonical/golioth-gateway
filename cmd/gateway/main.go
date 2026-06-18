@@ -82,6 +82,7 @@ func run(ctx context.Context, w io.Writer) error {
 		return fmt.Errorf("GATEWAY_BLE_PASSKEY_MODE must be %q or %q", "auto", "manual")
 	}
 	adapter, err := bluez.NewAdapter(
+		ctx,
 		bluez.WithSecurityLevel(bluez.SecurityLevel4),
 		bluez.WithPasskeyHandler(passkey),
 		bluez.WithLogger(logger),
