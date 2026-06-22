@@ -21,12 +21,13 @@ import (
 // Init pre-warms the cache at startup with exponential backoff so the
 // first session doesn't pay a network round-trip.
 type CertSource struct {
-	client   *nethttp.Client
-	address  string
-	path     string
-	logger   *slog.Logger
-	cacheTTL time.Duration
-	now      func() time.Time
+	client     *nethttp.Client
+	address    string
+	path       string
+	logger     *slog.Logger
+	cacheTTL   time.Duration
+	retryDelay time.Duration
+	now        func() time.Time
 
 	mu        sync.Mutex
 	cert      []byte
@@ -49,12 +50,13 @@ func WithCacheTTL(d time.Duration) CertSourceOption {
 
 func NewCertSource(address, path string, opts ...CertSourceOption) *CertSource {
 	s := &CertSource{
-		address:  address,
-		path:     path,
-		client:   &nethttp.Client{Timeout: 10 * time.Second},
-		logger:   slog.Default(),
-		cacheTTL: 24 * time.Hour,
-		now:      time.Now,
+		address:    address,
+		path:       path,
+		client:     &nethttp.Client{Timeout: 10 * time.Second},
+		logger:     slog.Default(),
+		cacheTTL:   24 * time.Hour,
+		retryDelay: time.Second,
+		now:        time.Now,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -88,8 +90,10 @@ func (s *CertSource) Certificate(ctx context.Context) ([]byte, error) {
 // Init fetches the cert with exponential backoff until success or ctx is
 // cancelled.
 func (s *CertSource) Init(ctx context.Context) error {
-	delay := time.Second
+	delay := s.retryDelay
 	const maxDelay = 60 * time.Second
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
 	for {
 		cert, err := s.fetch(ctx)
 		if err == nil && cert != nil {
@@ -100,10 +104,11 @@ func (s *CertSource) Init(ctx context.Context) error {
 			return nil
 		}
 		s.logger.Warn("cert fetch failed, retrying", "error", err, "delay", delay)
+		timer.Reset(delay)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(delay):
+		case <-timer.C:
 		}
 		delay *= 2
 		if delay > maxDelay {

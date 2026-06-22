@@ -14,17 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// countingCertServer serves a fixed cert and counts hits.
-func countingCertServer(t *testing.T, hits *int32) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(hits, 1)
-		_, _ = w.Write([]byte("CERT"))
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 // TestCertSourceCertificate exercises the lazy cache as a scripted sequence of
 // Certificate calls against one server with a controllable clock and failure
 // switch: a TTL cache hit, refetch after expiry, stale-on-failure, and the
@@ -147,30 +136,63 @@ func TestCertSourceCertificate_SlashVariants_NoDoubleSlash(t *testing.T) {
 	}
 }
 
-func TestCertSourceInitSuccess(t *testing.T) {
-	var hits int32
-	srv := countingCertServer(t, &hits)
-	cs := pouchhttp.NewCertSource(srv.URL, "cert",
-		pouchhttp.WithHTTPClient(srv.Client()),
-		pouchhttp.WithCacheTTL(time.Hour),
-		pouchhttp.WithLogger(slog.New(slog.DiscardHandler)))
-	require.NoError(t, cs.Init(context.Background()))
-	// Init warmed the cache: Certificate does not hit the server again.
-	_, err := cs.Certificate(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, int32(1), atomic.LoadInt32(&hits))
-}
+// TestCertSourceInit covers Init across three paths: immediate success,
+// retry-then-succeed (the backoff timer fires and the loop continues), and
+// ctx cancellation aborting the wait. The backoff base delay is shrunk so the
+// retry cases don't wait real seconds.
+func TestCertSourceInit(t *testing.T) {
+	tests := []struct {
+		name      string
+		failTimes int   // 500s served before the cert
+		cancelCtx bool  // run Init with an already-cancelled context
+		wantErr   error // expected Init error (nil = success)
+		wantHits  int32 // server hits expected
+	}{
+		{name: "succeeds on the first attempt", wantHits: 1},
+		{name: "succeeds on the second attempt", failTimes: 1, wantHits: 2},
+		{name: "succeeds after several retries", failTimes: 3, wantHits: 4},
+		{name: "context cancellation aborts the retry loop", cancelCtx: true, wantErr: context.Canceled},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var hits int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if atomic.AddInt32(&hits, 1) <= int32(tt.failTimes) {
+					http.Error(w, "down", http.StatusInternalServerError)
+					return
+				}
+				_, _ = w.Write([]byte("CERT"))
+			}))
+			t.Cleanup(srv.Close)
 
-func TestCertSourceInitContextCancel(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "down", http.StatusInternalServerError)
-	}))
-	t.Cleanup(srv.Close)
-	cs := pouchhttp.NewCertSource(srv.URL, "cert",
-		pouchhttp.WithHTTPClient(srv.Client()),
-		pouchhttp.WithLogger(slog.New(slog.DiscardHandler)))
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	err := cs.Init(ctx)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+			cs := pouchhttp.NewCertSource(srv.URL, "cert",
+				pouchhttp.WithHTTPClient(srv.Client()),
+				pouchhttp.WithLogger(slog.New(slog.DiscardHandler)))
+			cs.SetRetryDelay(time.Millisecond)
+
+			ctx := context.Background()
+			if tt.cancelCtx {
+				// A cancelled context makes the wait return via the ctx.Done
+				// branch; a long delay keeps the timer from racing it.
+				cs.SetRetryDelay(time.Hour)
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			}
+
+			err := cs.Init(ctx)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, tt.wantHits, atomic.LoadInt32(&hits))
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantHits, atomic.LoadInt32(&hits))
+
+			// Init warmed the cache: Certificate does not hit the server again.
+			_, err = cs.Certificate(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantHits, atomic.LoadInt32(&hits))
+		})
+	}
 }
