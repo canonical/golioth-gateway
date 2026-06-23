@@ -22,8 +22,8 @@ func TestLoadGateway(t *testing.T) {
 		if cfg.InsecureTLS {
 			t.Fatal("InsecureTLS = true, want default false")
 		}
-		if cfg.BLE.PasskeyMode != "manual" {
-			t.Fatalf("BLE.PasskeyMode = %q, want default %q", cfg.BLE.PasskeyMode, "manual")
+		if cfg.BLE.PasskeyMode != "auto" {
+			t.Fatalf("BLE.PasskeyMode = %q, want default %q", cfg.BLE.PasskeyMode, "auto")
 		}
 	})
 

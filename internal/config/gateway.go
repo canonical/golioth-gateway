@@ -24,7 +24,7 @@ type GatewayConfig struct {
 // environment variables prefixed with GATEWAY_BLE_.
 type BLEConfig struct {
 	TargetMACs  []string `env:"TARGET_MACS"`
-	PasskeyMode string   `env:"PASSKEY_MODE" envDefault:"manual"`
+	PasskeyMode string   `env:"PASSKEY_MODE" envDefault:"auto"`
 }
 
 // gatewayEnvPrefix is the environment variable prefix for all gateway settings.
