@@ -7,6 +7,7 @@
 #   mqtt-tms-url       TMS base URL for device registration
 #   mqtt-tms-insecure  Skip TLS verification for TMS (true/false; default false)
 #   mqtt-broker-insecure  Skip TLS verification for the broker (true/false; default false)
+#   log-level          Log verbosity (DEBUG, INFO, WARN, ERROR; default INFO)
 #
 # Values are written to $SNAP_DATA/.env and the service is restarted
 # so that changes take effect immediately.
@@ -20,6 +21,7 @@ qos=$(snapctl get mqtt-qos)
 tms_url=$(snapctl get mqtt-tms-url)
 tms_insecure=$(snapctl get mqtt-tms-insecure)
 broker_insecure=$(snapctl get mqtt-broker-insecure)
+log_level=$(snapctl get log-level)
 
 {
     [ -n "$endpoint" ]     && printf 'MQTT_ENDPOINT=%s\n'     "$endpoint"
@@ -28,6 +30,7 @@ broker_insecure=$(snapctl get mqtt-broker-insecure)
     [ -n "$tms_url" ]      && printf 'MQTT_TMS_URL=%s\n'      "$tms_url"
     [ -n "$tms_insecure" ] && printf 'MQTT_TMS_INSECURE=%s\n' "$tms_insecure"
     [ -n "$broker_insecure" ] && printf 'MQTT_BROKER_INSECURE=%s\n' "$broker_insecure"
+    [ -n "$log_level" ]    && printf 'LOG_LEVEL=%s\n'         "$log_level"
 } > "$ENVFILE"
 
 snapctl restart connect-agent

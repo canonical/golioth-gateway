@@ -122,8 +122,12 @@ func (h *Hook) snapPublisher(clientID string) (string, error) {
 
 // isAllowedSubscription verifies that a snap may subscribe to a global topic.
 // It rejects topics whose publisher segment matches a known store account
-// (anti-impersonation) and checks that the publisher segment matches the
-// connecting snap's publisher.
+// (anti-impersonation). For subscriptions within this device's own account it
+// also enforces that the topic's publisher segment matches the connecting
+// snap's publisher, preserving inter-snap isolation between publishers that
+// share the device. Subscriptions targeting another account's namespace (for
+// example a cross-account rule granted through TMS) skip the publisher-ownership
+// check and are authorized by the broker via OpenFGA instead.
 func (h *Hook) isAllowedSubscription(topic, snapPublisher string) bool {
 	levels := strings.Split(topic, "/")[1:]
 	if len(levels) < 2 {
@@ -138,6 +142,14 @@ func (h *Hook) isAllowedSubscription(topic, snapPublisher string) bool {
 	if h.lookupPublisherKnown(publisherID) {
 		h.Log.Info("publisher is a registered store account", "publisher", publisherID)
 		return false
+	}
+
+	// Cross-account subscriptions target a different account's namespace and are
+	// authorized by the broker (OpenFGA), e.g. a rule granted via TMS. The
+	// publisher-ownership check below only enforces inter-snap isolation within
+	// this device's own account, so it does not apply to foreign accounts.
+	if levels[0] != h.accountNamespace() {
+		return true
 	}
 
 	if !isAllowedPublishTopic(topic, snapPublisher) {

@@ -213,6 +213,7 @@ func TestResolveSubscribeTopic(t *testing.T) {
 	h := newTestHook(t, defaultCfg())
 	// Prime cache so global-topic tests don't trigger snapd calls.
 	h.publisherCache["serial.model.brand"] = publisherCacheEntry{known: false, checked: time.Now()}
+	h.publisherCache["+"] = publisherCacheEntry{known: false, checked: time.Now()}
 
 	tests := []struct {
 		name  string
@@ -226,6 +227,8 @@ func TestResolveSubscribeTopic(t *testing.T) {
 		{"valid global", "/account-uuid/serial.model.brand/mypub/local", "mypub",
 			"/account-uuid/serial.model.brand/mypub/local"},
 		{"global wrong publisher", "/account-uuid/serial.model.brand/otherpub/local", "mypub", DeniedTopic},
+		{"cross-account global passthrough", "/other-account/+/local/gas", "mypub",
+			"/other-account/+/local/gas"},
 		{"global too short", "/single", "pub", DeniedTopic},
 	}
 	for _, tt := range tests {
@@ -248,8 +251,9 @@ func TestIsAllowedSubscription(t *testing.T) {
 		want  bool
 	}{
 		{"valid", "/account-uuid/serial.model.brand/mypub/data", "mypub", false, true},
-		{"publisher mismatch", "/account-uuid/serial.model.brand/otherpub/data", "mypub", false, false},
+		{"same-account publisher mismatch denied", "/account-uuid/serial.model.brand/otherpub/data", "mypub", false, false},
 		{"known account denied", "/account-uuid/serial.model.brand/mypub/local", "mypub", true, false},
+		{"cross-account publisher mismatch allowed", "/other-account/+/local/gas", "mypub", false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
