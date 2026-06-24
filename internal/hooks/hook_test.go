@@ -643,9 +643,9 @@ func TestOnConnectAuthenticate(t *testing.T) {
 		}
 	})
 
-	t.Run("sideloaded snap fallback", func(t *testing.T) {
+	t.Run("sideloaded snap uses reserved local namespace", func(t *testing.T) {
 		h := newTestHook(t, defaultCfg())
-		// Snap with no publisher info → falls back to snap name.
+		// Snap with no publisher info → reserved local namespace.
 		h.snapd = snapdclient.NewWithHTTPClient(&http.Client{
 			Transport: snapdEnvelope(http.StatusOK,
 				snapdclient.SnapInfo{Name: "go", Publisher: snapdclient.SnapPublisher{}}),
@@ -657,9 +657,27 @@ func TestOnConnectAuthenticate(t *testing.T) {
 			t.Fatal("expected true")
 		}
 		pub, _ := h.snapPublisher("client4")
-		// cmp.Or falls back to snap name when both Username and ID are empty.
-		if pub == "" {
-			t.Fatal("expected non-empty publisher fallback")
+		if pub != localPublisher {
+			t.Fatalf("publisher = %q, want %q", pub, localPublisher)
+		}
+	})
+
+	t.Run("store snap claiming reserved local namespace rejected", func(t *testing.T) {
+		h := newTestHook(t, defaultCfg())
+		// A confined snap whose store publisher resolves to the reserved
+		// namespace must be rejected so it cannot be claimed from the store.
+		h.snapd = snapdclient.NewWithHTTPClient(&http.Client{
+			Transport: snapdEnvelope(http.StatusOK,
+				snapdclient.SnapInfo{Name: "go", Publisher: snapdclient.SnapPublisher{Username: localPublisher}}),
+		})
+		srv, _ := unixConnPair(t)
+		cl := &mochi.Client{ID: "client5"}
+		cl.Net.Conn = srv
+		if h.OnConnectAuthenticate(cl, packets.Packet{}) {
+			t.Fatal("expected false when a store publisher uses the reserved local namespace")
+		}
+		if _, err := h.snapPublisher("client5"); err == nil {
+			t.Fatal("expected no cached publisher for rejected connection")
 		}
 	})
 

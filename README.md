@@ -50,7 +50,9 @@ Local topics are rewritten into a global namespace on the remote broker:
 Where:
 - `<accountID>` — TMS user UUID, assigned at device registration
 - `<deviceID>` — `<serial>.<model>.<brand>` from snapd's device state
-- `<publisher>` — snap store publisher of the connecting snap, resolved via the snapd API
+- `<publisher>` — snap store publisher of the connecting snap, resolved via the snapd API.
+  Sideloaded snaps (`--dangerous`/devmode) have no store publisher and are assigned the
+  reserved `local` namespace instead.
 
 ### Snap authentication
 

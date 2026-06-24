@@ -14,19 +14,34 @@ import (
 
 const publisherCacheTTL = 5 * time.Minute
 
+// localPublisher is the reserved publisher segment assigned to every sideloaded
+// (--dangerous/devmode) snap, which has no store publisher. Collapsing all such
+// snaps into a single reserved namespace makes store-publisher impersonation
+// structurally impossible: a sideloaded snap can never land on a real
+// publisher's segment, regardless of its snap name. The trade-off is that
+// sideloaded snaps are not isolated from one another; this is acceptable as
+// they are developer-controlled snaps installed outside store publisher
+// governance. The name is reserved in both directions: a confined snap whose
+// store publisher resolves to this value is rejected so the namespace cannot
+// be claimed from the store side either.
+const localPublisher = "local"
+
 // OnConnectAuthenticate identifies the connecting snap using kernel-verified
-// peer credentials from the Unix domain socket. The peer PID is resolved to
-// a snap name via its cgroup, then verified against the snapd API.
+// peer credentials from the Unix domain socket. The peer PID is resolved to a
+// snap name via its cgroup, then verified against the snapd API to determine
+// the store publisher. Sideloaded snaps with no store publisher are assigned
+// the reserved localPublisher namespace; a store snap that resolves to that
+// reserved namespace is rejected.
 func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 	cred, err := peercred.FromConn(cl.Net.Conn)
 	if err != nil {
-		h.Log.Error("connection rejected: could not get peer credentials", "error", err)
+		h.Log.Error("connection rejected: failed to get peer credentials", "error", err)
 		return false
 	}
 
 	snapName, err := h.snapNameFn(cred.PID)
 	if err != nil {
-		h.Log.Error("connection rejected: could not resolve snap name from PID",
+		h.Log.Error("connection rejected: failed to resolve snap name from PID",
 			"pid", cred.PID, "error", err)
 		return false
 	}
@@ -40,13 +55,21 @@ func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 	client := h.snapd
 	info, err := client.FindSnap(snapName)
 	if err != nil {
-		h.Log.Error("could not verify snap", "snap", snapName, "error", err)
+		h.Log.Error("failed to verify snap", "snap", snapName, "error", err)
 		return false
 	}
 
-	// Sideloaded snaps (--dangerous) have no publisher info; fall back to
-	// the snap name so that topic namespacing still works.
-	publisher := cmp.Or(info.Publisher.Username, info.Publisher.ID, snapName)
+	publisher := cmp.Or(info.Publisher.Username, info.Publisher.ID)
+	switch publisher {
+	case "":
+		// Sideloaded snaps (--dangerous/devmode) have no store publisher
+		publisher = localPublisher
+	case localPublisher:
+		// A confined snap must never claim the reserved local namespace.
+		h.Log.Warn("connection rejected: store publisher uses the reserved local namespace",
+			"snap", snapName, "publisher", publisher, "pid", cred.PID, "uid", cred.UID)
+		return false
+	}
 
 	h.snapPublishersMu.Lock()
 	h.snapPublishers[cl.ID] = snapPublisherEntry{publisher: publisher, client: cl}

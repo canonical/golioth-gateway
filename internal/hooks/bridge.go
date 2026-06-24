@@ -23,7 +23,7 @@ const publishTimeout = 10 * time.Second
 func (h *Hook) OnStarted() {
 	c, err := autopaho.NewConnection(h.ctx, h.mqttConfig)
 	if err != nil {
-		h.Log.Error("could not connect to remote broker", "error", err)
+		h.Log.Error("failed to connect to remote broker", "error", err)
 		return
 	}
 	h.mqttClient = c
@@ -49,7 +49,7 @@ func (h *Hook) newRemoteClientConfig(brokerURL *url.URL, deviceMacaroon string) 
 				"email", h.cfg.Email)
 		},
 		OnConnectError: func(err error) {
-			h.Log.Error("could not connect to remote broker", "error", err)
+			h.Log.Error("failed to connect to remote broker", "error", err)
 		},
 		ConnectUsername: h.deviceID,
 		ConnectPassword: []byte(deviceMacaroon),
@@ -71,7 +71,7 @@ func (h *Hook) newRemoteClientConfig(brokerURL *url.URL, deviceMacaroon string) 
 					if err := h.injectPublish(pr.Packet); err != nil {
 						return false, err
 					}
-					h.Log.Info("forwarded message from remote broker to local subscribers", "topic", pr.Packet.Topic)
+					h.Log.Debug("forwarded remote message to local subscribers", "global", pr.Packet.Topic)
 					return true, nil
 				},
 			},
@@ -88,7 +88,7 @@ func (h *Hook) newRemoteClientConfig(brokerURL *url.URL, deviceMacaroon string) 
 func (h *Hook) OnSubscribe(cl *mochi.Client, pk packets.Packet) packets.Packet {
 	publisher, err := h.snapPublisher(cl.ID)
 	if err != nil {
-		h.Log.Warn("could not get snap publisher", "error", err)
+		h.Log.Warn("cannot get snap publisher", "error", err)
 		return packets.Packet{Filters: packets.Subscriptions{{Filter: ErrorTopic}}}
 	}
 
@@ -101,7 +101,7 @@ func (h *Hook) OnSubscribe(cl *mochi.Client, pk packets.Packet) packets.Packet {
 		}
 
 		if err := h.subscribeRemote(filter.Filter); err != nil {
-			h.Log.Error("could not subscribe on remote broker",
+			h.Log.Error("failed to subscribe on remote broker",
 				"topic", filter.Filter, "error", err)
 		}
 	}
@@ -120,8 +120,8 @@ func (h *Hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 
 	publisher, err := h.snapPublisher(cl.ID)
 	if err != nil {
-		h.Log.Warn("could not get snap publisher", "error", err)
-		return packets.Packet{}, errors.New("could not get snap publisher")
+		h.Log.Warn("cannot get snap publisher", "error", err)
+		return packets.Packet{}, errors.New("cannot get snap publisher")
 	}
 
 	pk.TopicName, err = h.resolvePublishTopic(pk.TopicName, publisher)
@@ -138,7 +138,7 @@ func (h *Hook) OnPublish(cl *mochi.Client, pk packets.Packet) (packets.Packet, e
 		// Log the error ourselves with just the relevant fields, then
 		// return ErrRejectPacket so mochi does not emit its own noisy
 		// packet dump at ERROR level.
-		h.Log.Error("could not publish to remote broker",
+		h.Log.Error("failed to publish to remote broker",
 			"topic", pk.TopicName, "error", err)
 		return packets.Packet{}, packets.ErrRejectPacket
 	}
@@ -167,7 +167,7 @@ func (h *Hook) OnPacketEncode(cl *mochi.Client, pk packets.Packet) packets.Packe
 
 	publisher, err := h.snapPublisher(cl.ID)
 	if err != nil {
-		h.Log.Warn("could not get snap publisher", "error", err)
+		h.Log.Warn("cannot get snap publisher", "error", err)
 		return pk
 	}
 
@@ -177,7 +177,6 @@ func (h *Hook) OnPacketEncode(cl *mochi.Client, pk packets.Packet) packets.Packe
 	}
 
 	pk.TopicName = strings.Join(levels[3:], "/")
-	h.Log.Info("stripped global namespace from topic", "result", pk.TopicName)
 	return pk
 }
 
@@ -199,7 +198,7 @@ func (h *Hook) resolveSubscribeTopic(topic, snapPublisher string) string {
 	}
 
 	globalTopic := fmt.Sprintf("/%s/+/%s/%s", h.accountNamespace(), snapPublisher, topic)
-	h.Log.Info("converted topic to global namespace", "local", topic, "global", globalTopic)
+	h.Log.Debug("converted subscribe topic to global namespace", "local", topic, "global", globalTopic)
 	return globalTopic
 }
 
@@ -231,7 +230,7 @@ func (h *Hook) resolvePublishTopic(topic, snapPublisher string) (string, error) 
 	}
 
 	globalTopic := fmt.Sprintf("/%s/%s/%s/%s", h.accountNamespace(), h.deviceID, snapPublisher, topic)
-	h.Log.Info("converted publish topic to global namespace",
+	h.Log.Debug("converted publish topic to global namespace",
 		"local", topic, "global", globalTopic, "publisher", snapPublisher)
 	return globalTopic, nil
 }
