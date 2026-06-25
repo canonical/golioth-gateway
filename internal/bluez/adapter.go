@@ -487,7 +487,7 @@ func (a *Adapter) connectKnownDevices(ctx context.Context) {
 
 		if connected, _ := props["Connected"].Value().(bool); connected {
 			a.handleDeviceConnected(ctx, path, props)
-			return
+			continue
 		}
 
 		a.tryConnect(ctx, path)
