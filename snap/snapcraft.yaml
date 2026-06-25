@@ -14,6 +14,14 @@ grade: devel
 confinement: strict
 base: core24
 
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+  arm64:
+    build-on: [amd64]
+    build-for: [arm64]
+
 apps:
   connect-agent:
     command: bin/wrapper
@@ -44,6 +52,13 @@ parts:
     source: .
     build-snaps:
       - go/1.26/stable
+    build-environment:
+      - CGO_ENABLED: "0"
+      - GOARCH: $CRAFT_ARCH_BUILD_FOR
+    override-build: |
+      # Use `go build` (not the plugin's `go install`) because Go refuses to
+      # `install` cross-compiled binaries when GOBIN is set.
+      go build -o "${CRAFT_PART_INSTALL}/bin/connect-agent" ./cmd/connect-agent/
 
   wrappers:
     plugin: dump

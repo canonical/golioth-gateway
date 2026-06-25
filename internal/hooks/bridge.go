@@ -18,6 +18,12 @@ import (
 
 const publishTimeout = 10 * time.Second
 
+// ErrSubscriptionDenied indicates the remote broker rejected a subscription
+// with a SUBACK failure reason code (>= 0x80), as opposed to a transient
+// connection error. It lets OnSubscribe surface the denial back to the local
+// snap instead of returning a false success.
+var ErrSubscriptionDenied = errors.New("remote broker denied subscription")
+
 // OnStarted is called when the local MQTT server starts. It establishes
 // the connection to the remote MQTT broker.
 func (h *Hook) OnStarted() {
@@ -101,6 +107,20 @@ func (h *Hook) OnSubscribe(cl *mochi.Client, pk packets.Packet) packets.Packet {
 		}
 
 		if err := h.subscribeRemote(filter.Filter); err != nil {
+			// A definitive broker authorization denial (e.g. a cross-account
+			// topic the device has no rule for) must be surfaced to the snap
+			// as a SUBACK failure; otherwise it sees a false success and
+			// silently receives nothing. Rewriting to DeniedTopic makes the
+			// subsequent OnACLCheck reject it, yielding a SUBACK failure code.
+			if errors.Is(err, ErrSubscriptionDenied) {
+				h.Log.Warn("remote broker denied subscription",
+					"topic", filter.Filter, "error", err)
+				filter.Filter = DeniedTopic
+				continue
+			}
+			// Transient failures (connection lost, timeout) are not
+			// authorization decisions; paho's session re-establishes the
+			// subscription on reconnect, so leave the SUBACK as a success.
 			h.Log.Error("failed to subscribe on remote broker",
 				"topic", filter.Filter, "error", err)
 		}
@@ -250,12 +270,23 @@ func (h *Hook) OnStopped() {
 // configured QoS level. NoLocal prevents the broker from echoing our own
 // publishes back to the bridge, avoiding double local delivery.
 func (h *Hook) subscribeRemote(topic string) error {
-	_, err := h.mqttClient.Subscribe(h.ctx, &paho.Subscribe{
+	suback, err := h.mqttClient.Subscribe(h.ctx, &paho.Subscribe{
 		Subscriptions: []paho.SubscribeOptions{
 			{Topic: topic, QoS: h.cfg.QoS, NoLocal: true},
 		},
 	})
-	return err
+	if err != nil {
+		// A SUBACK reason code >= 0x80 is a failure: the broker definitively
+		// rejected this subscription. Lower codes are granted-QoS successes,
+		// so only wrap a genuine failure as ErrSubscriptionDenied; anything
+		// else (nil Suback, or a success code paired with an error) is treated
+		// as a transient error.
+		if suback != nil && len(suback.Reasons) > 0 && suback.Reasons[0] >= 0x80 {
+			return fmt.Errorf("%w: reason code 0x%02x", ErrSubscriptionDenied, suback.Reasons[0])
+		}
+		return err
+	}
+	return nil
 }
 
 // publishRemote forwards a packet to the remote broker using the configured

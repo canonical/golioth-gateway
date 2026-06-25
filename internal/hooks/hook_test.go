@@ -894,12 +894,18 @@ func TestPahoPropToMochi(t *testing.T) {
 
 // --- Bridge integration ---
 
-// allowAllHook is a mochi hook that accepts all authentication attempts.
+// allowAllHook is a mochi hook that accepts all authentication attempts and
+// authorizes every topic. It provides OnACLCheck so the test broker actually
+// grants subscriptions (returning a success SUBACK); without it mochi's default
+// denies them with a Not Authorized reason code.
 type allowAllHook struct{ mochi.HookBase }
 
-func (a *allowAllHook) ID() string                                                   { return "allow-all" }
-func (a *allowAllHook) Provides(b byte) bool                                         { return b == mochi.OnConnectAuthenticate }
+func (a *allowAllHook) ID() string { return "allow-all" }
+func (a *allowAllHook) Provides(b byte) bool {
+	return b == mochi.OnConnectAuthenticate || b == mochi.OnACLCheck
+}
 func (a *allowAllHook) OnConnectAuthenticate(_ *mochi.Client, _ packets.Packet) bool { return true }
+func (a *allowAllHook) OnACLCheck(_ *mochi.Client, _ string, _ bool) bool            { return true }
 
 // startRemoteBroker starts an in-memory mochi MQTT broker on a random TCP
 // port and returns its address. The broker is stopped when the test ends.
