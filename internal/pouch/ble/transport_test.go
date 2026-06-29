@@ -3,6 +3,7 @@ package ble
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -97,6 +98,78 @@ func TestListenStopsScanOnContextCancel(t *testing.T) {
 
 	cancel()
 	require.Eventually(t, func() bool { return sc.stopCount() > 0 }, time.Second, time.Millisecond)
+}
+
+func TestListenClosesChannelOnContextCancel(t *testing.T) {
+	sc := &fakeScanner{}
+	tr := &BrokerTransport{adapter: sc, logger: slogDiscard()}
+	ctx, cancel := context.WithCancel(context.Background())
+	ch, err := tr.Listen(ctx)
+	require.NoError(t, err)
+
+	cancel()
+
+	select {
+	case _, ok := <-ch:
+		assert.False(t, ok, "channel should be closed, not deliver a value")
+	case <-time.After(time.Second):
+		t.Fatal("channel was not closed after context cancellation")
+	}
+}
+
+// TestListenCloseRaceWithInflightConnect fires a connection at the same moment
+// as cancellation, with a live consumer draining the channel. The close must
+// not race a send (no send-on-closed panic) for any interleaving, and the
+// consumer must observe the close. Run under -race.
+func TestListenCloseRaceWithInflightConnect(t *testing.T) {
+	sc := &fakeScanner{}
+	tr := &BrokerTransport{adapter: sc, logger: slogDiscard()}
+	ctx, cancel := context.WithCancel(context.Background())
+	ch, err := tr.Listen(ctx)
+	require.NoError(t, err)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range ch { //nolint:revive // drain until close
+		}
+	}()
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); sc.onConnect(connWithPouchService()) }()
+	go func() { defer wg.Done(); cancel() }()
+	wg.Wait()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("consumer did not observe channel close")
+	}
+}
+
+// TestListenDisconnectsConnectAfterShutdown locks in the shutdown contract: a
+// peer that connects after draining has begun is disconnected rather than
+// dropped. Waiting for the channel to close guarantees draining is set, so the
+// connect deterministically takes the shutdown path.
+func TestListenDisconnectsConnectAfterShutdown(t *testing.T) {
+	sc := &fakeScanner{}
+	tr := &BrokerTransport{adapter: sc, logger: slogDiscard()}
+	ctx, cancel := context.WithCancel(context.Background())
+	ch, err := tr.Listen(ctx)
+	require.NoError(t, err)
+
+	cancel()
+	select {
+	case _, ok := <-ch:
+		require.False(t, ok, "channel should be closed")
+	case <-time.After(time.Second):
+		t.Fatal("channel was not closed after cancellation")
+	}
+
+	conn := connWithPouchService()
+	sc.onConnect(conn)
+	require.Eventually(t, func() bool { return conn.disconnectCount() > 0 }, time.Second, time.Millisecond)
 }
 
 func TestListenOnDisconnectHandler(t *testing.T) {

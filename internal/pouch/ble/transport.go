@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/canonical/connect-agent/internal/bluez"
@@ -53,8 +54,28 @@ func NewBrokerTransport(adapter *bluez.Adapter, opts ...BrokerTransportOption) *
 func (t *BrokerTransport) Listen(ctx context.Context) (<-chan pouch.IncomingSession, error) {
 	ch := make(chan pouch.IncomingSession)
 
+	// draining guards ch's lifecycle: a sender registers with wg only while
+	// !draining, and the watcher sets draining (under mu) before wg.Wait, so
+	// no Add can race the Wait and every send completes before close(ch).
+	var (
+		mu       sync.Mutex
+		draining bool
+		wg       sync.WaitGroup
+	)
+
 	t.adapter.OnConnect(func(conn connection) {
+		mu.Lock()
+		if draining {
+			// Shutdown has begun; don't start a session that could race the
+			// close of ch. Disconnect the peer so it isn't left dangling.
+			mu.Unlock()
+			go t.disconnect(ctx, conn)
+			return
+		}
+		wg.Add(1)
+		mu.Unlock()
 		go func() {
+			defer wg.Done()
 			if err := t.handleConnection(ctx, conn, ch); err != nil {
 				t.logger.Error("handle peer connection", "address", conn.Address(), "error", err)
 			}
@@ -67,6 +88,11 @@ func (t *BrokerTransport) Listen(ctx context.Context) (<-chan pouch.IncomingSess
 
 	go func() {
 		<-ctx.Done()
+		// Stop admitting new senders before draining the in-flight ones.
+		mu.Lock()
+		draining = true
+		mu.Unlock()
+
 		// ctx is done, so StopScan must run on a fresh bounded context or the
 		// StopDiscovery call would no-op against the cancelled ctx.
 		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -74,6 +100,11 @@ func (t *BrokerTransport) Listen(ctx context.Context) (<-chan pouch.IncomingSess
 		if err := t.adapter.StopScan(stopCtx); err != nil {
 			t.logger.Warn("stop scan", "error", err)
 		}
+
+		// All admitted senders have finished their select (sent or bailed on
+		// ctx), so closing ch now cannot race a send.
+		wg.Wait()
+		close(ch)
 	}()
 
 	if err := t.adapter.StartScan(ctx, bluez.ScanFilter{
@@ -95,19 +126,22 @@ func (t *BrokerTransport) handleConnection(ctx context.Context, conn connection,
 	t.logger.Info("peer connected", "address", conn.Address())
 	sess, err := newIncomingSession(ctx, conn, t.logger)
 	if err != nil {
-		// conn teardown has no caller ctx here; use a fresh bounded one.
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = conn.Disconnect(cleanupCtx)
+		t.disconnect(ctx, conn)
 		return fmt.Errorf("create session: %w", err)
 	}
 	select {
 	case <-ctx.Done():
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = conn.Disconnect(cleanupCtx)
+		t.disconnect(ctx, conn)
 		return nil
 	case ch <- sess:
 		return nil
 	}
+}
+
+// disconnect tears down a peer connection on a fresh bounded context, since the
+// caller's ctx may already be cancelled (during shutdown or after a ctx-bail).
+func (t *BrokerTransport) disconnect(ctx context.Context, conn connection) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = conn.Disconnect(cleanupCtx)
 }
