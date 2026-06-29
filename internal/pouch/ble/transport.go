@@ -1,3 +1,4 @@
+// Package ble implements the Pouch broker transport over BLE/GATT.
 package ble
 
 import (
@@ -20,16 +21,20 @@ type BrokerTransport struct {
 	logger         *slog.Logger
 }
 
+// BrokerTransportOption configures a BrokerTransport.
 type BrokerTransportOption func(*BrokerTransport)
 
+// WithLogger sets the transport's logger.
 func WithLogger(l *slog.Logger) BrokerTransportOption {
 	return func(t *BrokerTransport) { t.logger = l }
 }
 
+// WithPeripheralMACs restricts scanning to the given peripheral addresses.
 func WithPeripheralMACs(macs []string) BrokerTransportOption {
 	return func(t *BrokerTransport) { t.peripheralMACs = macs }
 }
 
+// NewBrokerTransport creates a BrokerTransport that scans using adapter.
 func NewBrokerTransport(adapter *bluez.Adapter, opts ...BrokerTransportOption) *BrokerTransport {
 	t := &BrokerTransport{
 		adapter: bluezAdapter{Adapter: adapter},

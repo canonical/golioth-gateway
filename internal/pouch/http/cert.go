@@ -34,20 +34,26 @@ type CertSource struct {
 	fetchedAt time.Time
 }
 
+// CertSourceOption configures a CertSource.
 type CertSourceOption func(*CertSource)
 
+// WithHTTPClient sets the HTTP client used to fetch the certificate.
 func WithHTTPClient(c *nethttp.Client) CertSourceOption {
 	return func(s *CertSource) { s.client = c }
 }
 
+// WithLogger sets the CertSource's logger.
 func WithLogger(l *slog.Logger) CertSourceOption {
 	return func(s *CertSource) { s.logger = l }
 }
 
+// WithCacheTTL sets how long a fetched certificate is served before refreshing.
 func WithCacheTTL(d time.Duration) CertSourceOption {
 	return func(s *CertSource) { s.cacheTTL = d }
 }
 
+// NewCertSource creates a CertSource that fetches the broker certificate from
+// path under address.
 func NewCertSource(address, path string, opts ...CertSourceOption) *CertSource {
 	s := &CertSource{
 		address:    address,

@@ -12,10 +12,12 @@ type Info struct {
 	ServerCertSNR []byte `cbor:"server_cert_snr" json:"server_cert_snr"`
 }
 
+// EncodeInfo encodes Info to its CBOR wire form.
 func EncodeInfo(i Info) ([]byte, error) {
 	return cbor.Marshal(i)
 }
 
+// DecodeInfo decodes Info from its CBOR wire form.
 func DecodeInfo(data []byte) (Info, error) {
 	var i Info
 	if err := cbor.Unmarshal(data, &i); err != nil {

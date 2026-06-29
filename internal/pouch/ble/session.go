@@ -109,6 +109,8 @@ func newIncomingSession(ctx context.Context, conn connection, logger *slog.Logge
 	return s, nil
 }
 
+// ReadPeerInfo reads and decodes the peer's Info, caching it for later
+// certificate-skip decisions.
 func (s *IncomingSession) ReadPeerInfo(ctx context.Context) (pouch.Info, error) {
 	raw, err := s.recvFromChar(ctx, s.infoChar)
 	if err != nil {
@@ -125,6 +127,8 @@ func (s *IncomingSession) ReadPeerInfo(ctx context.Context) (pouch.Info, error) 
 	return info, nil
 }
 
+// WriteBrokerCertificate sends the broker's certificate to the peer, skipping
+// the push when the peer already reported a matching cert serial number.
 func (s *IncomingSession) WriteBrokerCertificate(ctx context.Context, cert []byte) error {
 	if len(cert) == 0 {
 		return errors.New("empty broker cert")
@@ -153,14 +157,17 @@ func (s *IncomingSession) WriteBrokerCertificate(ctx context.Context, cert []byt
 	return s.sendOnChar(ctx, s.serverCertChar, der, certMTU)
 }
 
+// ReadDeviceCertificate reads the peer's device certificate.
 func (s *IncomingSession) ReadDeviceCertificate(ctx context.Context) ([]byte, error) {
 	return s.recvFromChar(ctx, s.deviceCertChar)
 }
 
+// ReadUplink reads the peer's uplink payload.
 func (s *IncomingSession) ReadUplink(ctx context.Context) ([]byte, error) {
 	return s.recvFromChar(ctx, s.uplinkChar)
 }
 
+// WriteDownlink sends a downlink payload to the peer. An empty payload is a no-op.
 func (s *IncomingSession) WriteDownlink(ctx context.Context, payload []byte) error {
 	if len(payload) == 0 {
 		// Nothing to send; the protocol allows an empty downlink and we
@@ -170,6 +177,7 @@ func (s *IncomingSession) WriteDownlink(ctx context.Context, payload []byte) err
 	return s.sendOnChar(ctx, s.downlinkChar, payload, downlinkMTU)
 }
 
+// Close ends the session and disconnects the peer. It is safe to call more than once.
 func (s *IncomingSession) Close() error {
 	s.closeOnce.Do(func() {
 		close(s.closed)

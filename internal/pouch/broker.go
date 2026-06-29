@@ -1,3 +1,4 @@
+// Package pouch implements the transport-agnostic Pouch sync protocol.
 package pouch
 
 import (
@@ -17,12 +18,16 @@ type Broker struct {
 	logger    *slog.Logger
 }
 
+// BrokerOption configures a Broker.
 type BrokerOption func(*Broker)
 
+// WithBrokerLogger sets the Broker's logger.
 func WithBrokerLogger(l *slog.Logger) BrokerOption {
 	return func(b *Broker) { b.logger = l }
 }
 
+// NewBroker creates a Broker that serves sessions from t, sourcing broker
+// certificates from certSrc and dispatching uplinks to h.
 func NewBroker(t BrokerTransport, certSrc BrokerCertificateSource, h UplinkHandler, opts ...BrokerOption) *Broker {
 	b := &Broker{
 		transport: t,

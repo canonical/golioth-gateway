@@ -54,6 +54,8 @@ type DeviceTransport struct {
 	UplinkPath string
 }
 
+// Connect returns a new OutgoingSession bound to this transport. It performs no
+// I/O; each session method issues its own HTTP request.
 func (t *DeviceTransport) Connect(ctx context.Context) (pouch.OutgoingSession, error) {
 	client := t.Client
 	if client == nil {
