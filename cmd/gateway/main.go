@@ -90,6 +90,11 @@ func run(ctx context.Context, w io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("bluetooth adapter: %w", err)
 	}
+	defer func() {
+		if cerr := adapter.Close(); cerr != nil {
+			logger.Warn("closing BLE adapter", "error", cerr)
+		}
+	}()
 	logger.Info("BLE transport selected",
 		"target_macs", cfg.BLE.TargetMACs,
 		"passkey_mode", cfg.BLE.PasskeyMode)

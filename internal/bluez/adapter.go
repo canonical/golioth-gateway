@@ -67,9 +67,11 @@ type Adapter struct {
 	logger          *slog.Logger
 }
 
-// NewAdapter initializes the BLE adapter with the given options.
+// NewAdapter initializes the BLE adapter with the given options. The Adapter
+// owns a private D-Bus connection (not the shared dbus.SystemBus), so Close
+// releases only its own connection.
 func NewAdapter(ctx context.Context, opts ...AdapterOption) (*Adapter, error) {
-	conn, err := dbus.SystemBus()
+	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return nil, fmt.Errorf("connecting to system D-Bus: %w", err)
 	}
@@ -105,6 +107,11 @@ func NewAdapter(ctx context.Context, opts ...AdapterOption) (*Adapter, error) {
 	}
 
 	return a, nil
+}
+
+// Close releases the adapter's D-Bus connection.
+func (a *Adapter) Close() error {
+	return a.conn.Close()
 }
 
 // OnConnect registers a callback that is called when a peripheral connects.
