@@ -28,6 +28,22 @@ func (c *Characteristic) UUID() UUID {
 	return UUID(uuid)
 }
 
+// MTU returns the negotiated ATT MTU for the characteristic's connection, read
+// fresh from BlueZ. It errors if BlueZ does not report an MTU (e.g. older BlueZ
+// or before the ATT exchange completes); callers should fall back to a safe
+// default.
+func (c *Characteristic) MTU(ctx context.Context) (int, error) {
+	var v dbus.Variant
+	if err := c.obj.CallWithContext(ctx, methodPropertiesGet, 0, bluezGattCharacteristic, "MTU").Store(&v); err != nil {
+		return 0, fmt.Errorf("reading characteristic MTU: %w", err)
+	}
+	mtu, ok := v.Value().(uint16)
+	if !ok {
+		return 0, fmt.Errorf("MTU property has unexpected type %T", v.Value())
+	}
+	return int(mtu), nil
+}
+
 // Read reads the current value of the characteristic.
 func (c *Characteristic) Read(ctx context.Context) ([]byte, error) {
 	c.readMu.Lock()

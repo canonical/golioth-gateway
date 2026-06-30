@@ -17,10 +17,8 @@ const (
 	// from the gateway to the peripheral at once.
 	gatewayWindowSize byte = 4
 
-	// certMTU and downlinkMTU are the assumed ATT MTUs for packetizing
-	// outgoing data. TODO: derive from the negotiated MTU.
-	certMTU     = 18
-	downlinkMTU = 18
+	// minimumATTMTU is the BLE spec floor for ATT_MTU
+	minimumATTMTU = 23
 
 	// ackRetransmitInterval is how often the receiver re-sends its ACK while
 	// waiting for the FIN (see recvFromChar for why retransmission is needed).
@@ -154,7 +152,7 @@ func (s *IncomingSession) WriteBrokerCertificate(ctx context.Context, cert []byt
 	if err != nil {
 		return fmt.Errorf("get cert DER: %w", err)
 	}
-	return s.sendOnChar(ctx, s.serverCertChar, der, certMTU)
+	return s.sendOnChar(ctx, s.serverCertChar, der)
 }
 
 // ReadDeviceCertificate reads the peer's device certificate.
@@ -174,7 +172,7 @@ func (s *IncomingSession) WriteDownlink(ctx context.Context, payload []byte) err
 		// elide the wire write.
 		return nil
 	}
-	return s.sendOnChar(ctx, s.downlinkChar, payload, downlinkMTU)
+	return s.sendOnChar(ctx, s.downlinkChar, payload)
 }
 
 // Close ends the session and disconnects the peer. It is safe to call more than once.
@@ -272,7 +270,7 @@ func (s *IncomingSession) recvFromChar(ctx context.Context, ch characteristic) (
 }
 
 // sendOnChar packetizes data and pushes it through ch using a sender.
-func (s *IncomingSession) sendOnChar(ctx context.Context, ch characteristic, data []byte, mtu int) error {
+func (s *IncomingSession) sendOnChar(ctx context.Context, ch characteristic, data []byte) error {
 	done := make(chan error, 1)
 
 	snd := newSender(s.logger,
@@ -305,6 +303,17 @@ func (s *IncomingSession) sendOnChar(ctx context.Context, ch characteristic, dat
 			s.logger.Warn("unsubscribe failed", "error", err)
 		}
 	}()
+
+	mtu := minimumATTMTU
+	if negotiated, err := ch.MTU(ctx); err != nil {
+		s.logger.Warn("ATT MTU unavailable; using minimum", "minimum", minimumATTMTU, "error", err)
+	} else if negotiated >= minimumATTMTU {
+		mtu = negotiated
+	} else {
+		s.logger.Warn("negotiated ATT MTU below minimum; using minimum",
+			"negotiated", negotiated, "minimum", minimumATTMTU)
+	}
+	s.logger.Debug("sending with ATT MTU", "mtu", mtu, "char", ch.UUID())
 
 	pktz := newPacketizer(mtu)
 	pkts, err := pktz.packets(data)

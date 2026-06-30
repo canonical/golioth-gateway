@@ -1,6 +1,7 @@
 package ble
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -115,6 +116,42 @@ func TestWriteDownlinkEmptyIsNoOp(t *testing.T) {
 	assert.Equal(t, 0, chars[downlinkUUID].writeCount())
 }
 
+func TestSendUsesNegotiatedMTU(t *testing.T) {
+	errNoMTU := errors.New("mtu unavailable")
+	tests := []struct {
+		name      string
+		mtu       int
+		mtuErr    error
+		wantChunk int // payload bytes per data packet
+	}{
+		{name: "negotiated MTU sizes the chunk", mtu: 100, wantChunk: 100 - 3 - headerSize},
+		{name: "spec-minimum MTU is used", mtu: 23, wantChunk: 23 - 3 - headerSize},
+		{name: "below-minimum MTU falls back to spec minimum", mtu: 5, wantChunk: 23 - 3 - headerSize},
+		{name: "unavailable MTU falls back to spec minimum", mtuErr: errNoMTU, wantChunk: 23 - 3 - headerSize},
+		{name: "zero MTU falls back to spec minimum", mtu: 0, wantChunk: 23 - 3 - headerSize},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			chars := allChars()
+			dl := chars[downlinkUUID]
+			dl.mtu = tc.mtu
+			dl.mtuErr = tc.mtuErr
+			driveSendOnChar(dl)
+			s := newTestSession(chars, newFakeConn())
+
+			payload := bytes.Repeat([]byte{0xAB}, 300)
+			require.NoError(t, s.WriteDownlink(context.Background(), payload))
+
+			dl.mu.Lock()
+			defer dl.mu.Unlock()
+			require.NotEmpty(t, dl.writes)
+			first := dl.writes[0]
+			require.False(t, isDataFIN(first), "first write should be a data packet")
+			assert.Equal(t, tc.wantChunk, len(first)-headerSize)
+		})
+	}
+}
+
 func TestRecvFromChar(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -224,7 +261,7 @@ func TestSendOnCharCleanupUsesLiveCtxAfterCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := s.sendOnChar(ctx, chars[downlinkUUID], []byte{0x01, 0x02}, downlinkMTU)
+	err := s.sendOnChar(ctx, chars[downlinkUUID], []byte{0x01, 0x02})
 	require.ErrorIs(t, err, context.Canceled)
 
 	dc := chars[downlinkUUID]

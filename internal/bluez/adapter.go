@@ -29,6 +29,7 @@ const (
 
 	methodGetManagedObjects  = "org.freedesktop.DBus.ObjectManager.GetManagedObjects"
 	methodGetAll             = "org.freedesktop.DBus.Properties.GetAll"
+	methodPropertiesGet      = "org.freedesktop.DBus.Properties.Get"
 	methodRegisterAgent      = "org.bluez.AgentManager1.RegisterAgent"
 	methodRequestDefault     = "org.bluez.AgentManager1.RequestDefaultAgent"
 	methodSetDiscoveryFilter = "org.bluez.Adapter1.SetDiscoveryFilter"

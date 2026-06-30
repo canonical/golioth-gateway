@@ -65,9 +65,18 @@ type fakeChar struct {
 	subErr       error
 	writeErr     error
 	onWrite      func([]byte) error // optional hook, runs after recording
+	mtu          int                // negotiated ATT MTU to report
+	mtuErr       error              // if set, MTU returns this error
 }
 
 func (c *fakeChar) UUID() bluez.UUID { return c.uuid }
+
+func (c *fakeChar) MTU(_ context.Context) (int, error) {
+	if c.mtuErr != nil {
+		return 0, c.mtuErr
+	}
+	return c.mtu, nil
+}
 
 func (c *fakeChar) Write(_ context.Context, data []byte) error {
 	c.mu.Lock()

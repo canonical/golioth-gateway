@@ -14,6 +14,7 @@ import (
 // writes to it, and subscribes for notifications.
 type characteristic interface {
 	UUID() bluez.UUID
+	MTU(ctx context.Context) (int, error)
 	Write(ctx context.Context, data []byte) error
 	OnNotify(fn func([]byte))
 	Subscribe(ctx context.Context) error
