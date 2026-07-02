@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/canonical/connect-agent/internal/config"
+	"github.com/canonical/connect-agent/internal/hooks"
 	"github.com/canonical/connect-agent/internal/server"
 )
 
@@ -89,7 +90,7 @@ func TestNew(t *testing.T) {
 			if tt.modify != nil {
 				tt.modify(&cfg)
 			}
-			srv, err := server.New(cfg, slog.Default())
+			srv, err := server.New(cfg, slog.Default(), hooks.New())
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr = %v", err, tt.wantErr)
 			}

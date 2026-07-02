@@ -39,44 +39,40 @@ func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 		return false
 	}
 
-	snapName, err := h.snapNameFn(cred.PID)
+	id, err := h.ownerFn(cred.PID)
 	if err != nil {
-		h.Log.Error("connection rejected: failed to resolve snap name from PID",
+		h.Log.Error("connection rejected: failed to resolve caller identity from PID",
 			"pid", cred.PID, "error", err)
 		return false
 	}
 
-	if snapName == "" {
-		h.Log.Warn("connection rejected: process is not a snap",
-			"pid", cred.PID, "uid", cred.UID)
-		return false
-	}
+	publisher := id.Name
+	if id.IsSnap {
+		info, err := h.snapd.FindSnap(id.Name)
+		if err != nil {
+			h.Log.Error("could not verify snap", "snap", id.Name, "error", err)
+			return false
+		}
 
-	client := h.snapd
-	info, err := client.FindSnap(snapName)
-	if err != nil {
-		h.Log.Error("failed to verify snap", "snap", snapName, "error", err)
-		return false
-	}
-
-	publisher := cmp.Or(info.Publisher.Username, info.Publisher.ID)
-	switch publisher {
-	case "":
-		// Sideloaded snaps (--dangerous/devmode) have no store publisher
-		publisher = localPublisher
-	case localPublisher:
-		// A confined snap must never claim the reserved local namespace.
-		h.Log.Warn("connection rejected: store publisher uses the reserved local namespace",
-			"snap", snapName, "publisher", publisher, "pid", cred.PID, "uid", cred.UID)
-		return false
+		publisher = cmp.Or(info.Publisher.Username, info.Publisher.ID)
+		switch publisher {
+		case "":
+			// Sideloaded snaps (--dangerous/devmode) have no store publisher
+			publisher = localPublisher
+		case localPublisher:
+			// A confined snap must never claim the reserved local namespace.
+			h.Log.Warn("connection rejected: store publisher uses the reserved local namespace",
+				"snap", id.Name, "publisher", publisher, "pid", cred.PID, "uid", cred.UID)
+			return false
+		}
 	}
 
 	h.snapPublishersMu.Lock()
 	h.snapPublishers[cl.ID] = snapPublisherEntry{publisher: publisher, client: cl}
 	h.snapPublishersMu.Unlock()
 
-	h.Log.Info("authenticated snap connection",
-		"snap", snapName, "publisher", publisher,
+	h.Log.Info("authenticated connection",
+		"name", id.Name, "is_snap", id.IsSnap, "publisher", publisher,
 		"pid", cred.PID, "uid", cred.UID)
 	return true
 }

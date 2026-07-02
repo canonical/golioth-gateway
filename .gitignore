@@ -3,3 +3,5 @@
 *.snap
 
 *.out
+__pycache__/
+*.pyc

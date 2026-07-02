@@ -13,6 +13,8 @@ import (
 	"os/signal"
 
 	"github.com/canonical/connect-agent/internal/config"
+	"github.com/canonical/connect-agent/internal/hooks"
+	"github.com/canonical/connect-agent/internal/httpserver"
 	"github.com/canonical/connect-agent/internal/logging"
 	"github.com/canonical/connect-agent/internal/server"
 	"github.com/canonical/connect-agent/internal/tmsclient"
@@ -43,7 +45,11 @@ func run(ctx context.Context, w io.Writer) error {
 	}
 	cfg.AccountID = accountID
 
-	srv, err := server.New(cfg, logger)
+	// Construct the hook in run() so it can be shared between the MQTT
+	// server and the HTTP bridge.
+	hook := hooks.New()
+
+	srv, err := server.New(cfg, logger, hook)
 	if err != nil {
 		return fmt.Errorf("could not initialize server: %w", err)
 	}
@@ -53,9 +59,23 @@ func run(ctx context.Context, w io.Writer) error {
 	}
 	defer srv.Close() //nolint:errcheck
 
+	// The remote broker connection is established by the time Serve returns,
+	// so the HTTP bridge can be started safely.
+	if cfg.HTTPEnabled {
+		httpSrv := httpserver.New(cfg, logger, hook)
+		go func() {
+			if err := httpSrv.Serve(); err != nil {
+				logger.Error("HTTP endpoint stopped", "error", err)
+			}
+		}()
+		defer httpSrv.Close() //nolint:errcheck
+	}
+
 	logger.Info("connect-agent started",
 		"endpoint", cfg.Endpoint,
 		"socket", cfg.SocketPath,
+		"http_enabled", cfg.HTTPEnabled,
+		"http_port", cfg.HTTPPort,
 		"email", cfg.Email)
 
 	<-ctx.Done()

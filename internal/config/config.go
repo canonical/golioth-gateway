@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 )
@@ -64,6 +65,18 @@ type Config struct {
 	// Default is 1 (at-least-once), suitable for telemetry data.
 	// Use 2 (exactly-once) for critical data where duplicates are unacceptable.
 	QoS byte `env:"QOS" envDefault:"1"`
+
+	// HTTPEnabled controls whether the local HTTP endpoint is started. The
+	// endpoint lets non-MQTT snaps issue synchronous request/response calls
+	// that are bridged to the remote broker.
+	HTTPEnabled bool `env:"HTTP_ENABLED" envDefault:"true"`
+
+	// HTTPPort is the loopback TCP port the HTTP endpoint listens on.
+	HTTPPort int `env:"HTTP_PORT" envDefault:"8080"`
+
+	// HTTPRequestTimeout bounds how long an HTTP request waits for the
+	// correlated MQTT response before returning 504.
+	HTTPRequestTimeout time.Duration `env:"HTTP_REQUEST_TIMEOUT" envDefault:"30s"`
 }
 
 // envPrefix is the environment variable prefix for all connect-agent settings.

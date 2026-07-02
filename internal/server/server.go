@@ -16,15 +16,16 @@ import (
 	"github.com/canonical/connect-agent/internal/hooks"
 )
 
-// New creates a mochi-mqtt server, registers the connect-agent hook, and adds
-// a Unix domain socket listener. The socket path is taken from cfg.SocketPath.
-func New(cfg config.Config, logger *slog.Logger) (*mochi.Server, error) {
+// New creates a mochi-mqtt server, registers the provided connect-agent hook,
+// and adds a Unix domain socket listener. The socket path is taken from
+// cfg.SocketPath. The hook is constructed by the caller so it can be shared
+// with the HTTP bridge.
+func New(cfg config.Config, logger *slog.Logger, hook *hooks.Hook) (*mochi.Server, error) {
 	srv := mochi.New(&mochi.Options{
 		Logger:       logger,
 		InlineClient: true,
 	})
 
-	hook := new(hooks.Hook)
 	opts := &hooks.HookOptions{
 		Server: srv,
 		Cfg:    cfg,

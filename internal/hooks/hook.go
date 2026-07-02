@@ -17,6 +17,7 @@ import (
 	mochi "github.com/mochi-mqtt/server/v2"
 
 	"github.com/canonical/connect-agent/internal/config"
+	"github.com/canonical/connect-agent/internal/mqttrpc"
 	"github.com/canonical/connect-agent/internal/peercred"
 	"github.com/canonical/connect-agent/internal/snapdclient"
 )
@@ -56,6 +57,10 @@ type Hook struct {
 	mqttConfig autopaho.ClientConfig
 	mqttClient *autopaho.ConnectionManager
 
+	// rpc tracks in-flight HTTP-over-MQTT request/response calls keyed by
+	// correlation data. Populated by Request, drained in OnPublishReceived.
+	rpc *mqttrpc.Client
+
 	// snapPublishers caches the publisher string keyed by mochi client ID.
 	// Populated during OnConnectAuthenticate, read by other hooks.
 	// The client pointer guards against a stale OnDisconnect evicting a
@@ -67,9 +72,17 @@ type Hook struct {
 	publisherCacheMu sync.RWMutex
 	publisherCache   map[string]publisherCacheEntry
 
-	// snapNameFn resolves a PID to a snap name. Defaults to peercred.SnapName;
-	// overridden in tests to bypass /proc lookup.
-	snapNameFn func(pid int32) (string, error)
+	// desiredSubs is the set of remote topic filters that must be active on
+	// the remote broker. It is the source of truth replayed by
+	// resubscribeAll on every connection-up, so subscriptions survive a
+	// session expiry where the broker discarded our prior state.
+	subsMu      sync.Mutex
+	desiredSubs map[string]struct{}
+
+	// ownerFn resolves a PID to a caller identity (snap or allow-listed
+	// system service). Defaults to peercred.Owner; overridden in tests to
+	// bypass /proc lookup.
+	ownerFn func(pid int32) (peercred.Identity, error)
 }
 
 // snapPublisherEntry pairs a publisher string with the mochi client that set it.
@@ -82,6 +95,11 @@ type snapPublisherEntry struct {
 type publisherCacheEntry struct {
 	known   bool
 	checked time.Time
+}
+
+// New returns a Hook ready to be registered with a mochi server.
+func New() *Hook {
+	return &Hook{rpc: mqttrpc.New()}
 }
 
 // ID returns the hook identifier.
@@ -119,10 +137,22 @@ func (h *Hook) Init(cfg any) error {
 	h.snapd = snapdclient.Default()
 	h.snapPublishers = make(map[string]snapPublisherEntry)
 	h.publisherCache = make(map[string]publisherCacheEntry)
-	h.snapNameFn = peercred.SnapName
+	h.desiredSubs = make(map[string]struct{})
+	h.ownerFn = peercred.Owner
+	if h.rpc == nil {
+		h.rpc = mqttrpc.New()
+	}
 
 	device := opts.Cfg.DeviceState
 	h.deviceID = device.ID()
+
+	// Seed the durable subscription set with the HTTP-over-MQTT response
+	// subtree so connector responses are always delivered. resubscribeAll
+	// (re-)establishes it on every connection-up, including after a session
+	// expiry where the broker discarded our prior subscriptions.
+	if h.cfg.HTTPEnabled {
+		h.desiredSubs[h.httpResponseSubscription()] = struct{}{}
+	}
 
 	h.Log.Info("hook initialized",
 		"device_id", h.deviceID,

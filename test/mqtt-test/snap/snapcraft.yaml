@@ -1,0 +1,29 @@
+name: mqtt-test
+version: '0.1'
+summary: Minimal MQTT test client
+description: |
+  A thin wrapper around mosquitto-clients for testing the agent's
+  local MQTT broker authentication and message forwarding.
+base: core24
+grade: devel
+confinement: strict
+
+apps:
+  pub:
+    command: usr/bin/mosquitto_pub
+    plugs: [network, mqtt-socket]
+  sub:
+    command: usr/bin/mosquitto_sub
+    plugs: [network, mqtt-socket]
+
+plugs:
+  mqtt-socket:
+    interface: content
+    content: mqtt-socket
+    target: $SNAP_DATA/mqtt-socket
+
+parts:
+  mosquitto:
+    plugin: nil
+    stage-packages:
+      - mosquitto-clients

@@ -49,31 +49,83 @@ func FromConn(c net.Conn) (Cred, error) {
 	return Cred{PID: ucred.Pid, UID: ucred.Uid, GID: ucred.Gid}, nil
 }
 
-// SnapName reads /proc/<pid>/cgroup and extracts the snap name from the
-// cgroup path. Snap processes have a cgroup entry containing "snap.<name>."
-// (e.g. /system.slice/snap.mysnap.myservice.service).
-//
-// Returns an empty string (not an error) when the process is not a snap.
-func SnapName(pid int32) (string, error) {
+// Identity describes the owner of a connection as derived from its control
+// group. When IsSnap is true, Name is a confined snap name that must be
+// resolved to a store publisher via snapd. When IsSnap is false, Name is the
+// systemd unit name of an allow-listed system service (e.g. "snapd"), usable
+// directly as a topic publisher segment.
+type Identity struct {
+	Name   string
+	IsSnap bool
+}
+
+// allowedServices lists the systemd system services that may use the agent
+// even though they are not confined snaps. They are keyed by unit name
+// (without the ".service" suffix). Membership is the policy that lets a
+// non-snap caller through; everything else fails closed.
+var allowedServices = map[string]bool{
+	"snapd": true,
+}
+
+// Owner reads /proc/<pid>/cgroup and classifies the process as either a
+// confined snap or an allow-listed system service. It fails closed: a process
+// that is neither yields an error.
+func Owner(pid int32) (Identity, error) {
 	path := fmt.Sprintf("/proc/%d/cgroup", pid)
 
 	f, err := os.Open(path)
 	if err != nil {
-		return "", fmt.Errorf("peercred: open %s: %w", path, err)
+		return Identity{}, fmt.Errorf("peercred: open %s: %w", path, err)
 	}
 	defer f.Close() //nolint:errcheck
 
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		// Each line looks like: 0::/system.slice/snap.mysnap.myservice.service
-		line := scanner.Text()
-		name := parseSnapFromCgroup(line)
-		if name != "" {
-			return name, nil
+		if id, ok := parseCgroupIdentity(scanner.Text()); ok {
+			return id, nil
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		return Identity{}, fmt.Errorf("peercred: read %s: %w", path, err)
+	}
 
-	return "", scanner.Err()
+	return Identity{}, fmt.Errorf("peercred: pid %d is neither a snap nor an allow-listed service", pid)
+}
+
+// parseCgroupIdentity classifies a single cgroup line. It returns ok=false
+// when the line identifies neither a confined snap nor an allow-listed
+// system service.
+func parseCgroupIdentity(line string) (Identity, bool) {
+	if name := parseSnapFromCgroup(line); name != "" {
+		return Identity{Name: name, IsSnap: true}, true
+	}
+	if name := parseServiceFromCgroup(line); name != "" && allowedServices[name] {
+		return Identity{Name: name}, true
+	}
+	return Identity{}, false
+}
+
+// parseServiceFromCgroup extracts the systemd system-service unit name from a
+// cgroup line, e.g. "0::/system.slice/snapd.service" → "snapd". It returns ""
+// when the line does not name a system.slice service.
+func parseServiceFromCgroup(line string) string {
+	const slice = "system.slice/"
+	i := strings.Index(line, slice)
+	if i < 0 {
+		return ""
+	}
+
+	// Take the leaf segment after system.slice/ and require a .service unit.
+	rest := strings.TrimSpace(line[i+len(slice):])
+	if j := strings.LastIndexByte(rest, '/'); j >= 0 {
+		rest = rest[j+1:]
+	}
+	name, ok := strings.CutSuffix(rest, ".service")
+	if !ok {
+		return ""
+	}
+	return name
 }
 
 // parseSnapFromCgroup extracts the snap name from a single cgroup line.

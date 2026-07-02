@@ -1,0 +1,23 @@
+name: http-test
+version: '0.1'
+summary: Minimal HTTP client snap for connect-agent E2E testing
+description: |
+  Bundles curl inside a strictly-confined snap so that connect-agent can
+  identify the caller as a snap (via SO_PEERCRED-equivalent netstat lookup)
+  when issuing HTTP requests to the local agent endpoint.
+
+grade: devel
+confinement: strict
+base: core24
+
+apps:
+  curl:
+    command: usr/bin/curl
+    plugs:
+      - network
+
+parts:
+  curl:
+    plugin: nil
+    stage-packages:
+      - curl

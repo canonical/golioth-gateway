@@ -27,8 +27,11 @@ import (
 
 var discardLog = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// fakeSnapName is a test stub for peercred.SnapName that always returns "go".
-func fakeSnapName(_ int32) (string, error) { return "go", nil }
+// fakeOwner is a test stub for peercred.Owner that always identifies the
+// caller as the snap "go".
+func fakeOwner(_ int32) (peercred.Identity, error) {
+	return peercred.Identity{Name: "go", IsSnap: true}, nil
+}
 
 // newTestHook returns a minimal Hook suitable for testing pure functions.
 func newTestHook(t *testing.T, cfg config.Config) *Hook {
@@ -43,7 +46,7 @@ func newTestHook(t *testing.T, cfg config.Config) *Hook {
 		deviceID:       "serial.model.brand",
 		snapPublishers: make(map[string]snapPublisherEntry),
 		publisherCache: make(map[string]publisherCacheEntry),
-		snapNameFn:     fakeSnapName,
+		ownerFn:        fakeOwner,
 	}
 }
 
@@ -685,14 +688,14 @@ func TestOnConnectAuthenticate(t *testing.T) {
 		}
 	})
 
-	t.Run("SnapName error for dead process", func(t *testing.T) {
+	t.Run("owner error for dead process", func(t *testing.T) {
 		python3, err := exec.LookPath("python3")
 		if err != nil {
 			t.Skip("python3 not available")
 		}
 
 		h := newTestHook(t, defaultCfg())
-		h.snapNameFn = peercred.SnapName // use real impl for dead-process test
+		h.ownerFn = peercred.Owner // use real impl for dead-process test
 		sockPath := filepath.Join(t.TempDir(), "test.sock")
 		ln, err := net.Listen("unix", sockPath)
 		if err != nil {
@@ -1035,5 +1038,59 @@ func TestOnStarted_newConnectionError(t *testing.T) {
 	h.OnStarted()
 	if h.mqttClient != nil {
 		t.Fatal("expected nil mqttClient")
+	}
+}
+
+// --- newHTTPRequestPublish ---
+
+func TestNewHTTPRequestPublish(t *testing.T) {
+	const (
+		topic         = "/acct/dev/pub/landscape"
+		responseTopic = "/acct/dev/pub/_http-response/corr-123"
+		correlation   = "corr-123"
+	)
+	payload := []byte(`{"method":"POST"}`)
+
+	pub := newHTTPRequestPublish(topic, responseTopic, correlation, payload)
+
+	// QoS 0 is the whole point: a synchronous HTTP RPC must never be persisted
+	// in the autopaho session store, or a dropped link wedges the connection in
+	// a retransmit loop.
+	if pub.QoS != 0 {
+		t.Fatalf("QoS = %d, want 0", pub.QoS)
+	}
+	if pub.QoS != httpRequestQoS {
+		t.Fatalf("QoS = %d, want httpRequestQoS (%d)", pub.QoS, httpRequestQoS)
+	}
+	if pub.Topic != topic {
+		t.Fatalf("Topic = %q, want %q", pub.Topic, topic)
+	}
+	if string(pub.Payload) != string(payload) {
+		t.Fatalf("Payload = %q, want %q", pub.Payload, payload)
+	}
+	if pub.Properties == nil {
+		t.Fatal("Properties is nil")
+	}
+	if pub.Properties.ResponseTopic != responseTopic {
+		t.Fatalf("ResponseTopic = %q, want %q", pub.Properties.ResponseTopic, responseTopic)
+	}
+	if string(pub.Properties.CorrelationData) != correlation {
+		t.Fatalf("CorrelationData = %q, want %q", pub.Properties.CorrelationData, correlation)
+	}
+	if pub.Properties.ContentType != "application/json" {
+		t.Fatalf("ContentType = %q, want application/json", pub.Properties.ContentType)
+	}
+}
+
+// TestNewHTTPRequestPublish_QoSIndependentOfConfig guards against a regression
+// where the HTTP request path picks up the configured (durable) QoS. The HTTP
+// RPC QoS must stay 0 regardless of the telemetry pub/sub QoS.
+func TestNewHTTPRequestPublish_QoSIndependentOfConfig(t *testing.T) {
+	h := newTestHook(t, config.Config{AccountID: "acct", QoS: 1})
+
+	pub := newHTTPRequestPublish("/t", "/r", "c", nil)
+
+	if pub.QoS != 0 {
+		t.Fatalf("HTTP request QoS = %d, want 0 even when cfg.QoS=%d", pub.QoS, h.cfg.QoS)
 	}
 }
