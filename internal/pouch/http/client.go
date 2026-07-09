@@ -121,7 +121,7 @@ func (s *outgoingSession) do(ctx context.Context, method, path string, body []by
 		return nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != nethttp.StatusOK {
+	if resp.StatusCode < nethttp.StatusOK || resp.StatusCode >= nethttp.StatusMultipleChoices {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 		return nil, fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, b)
 	}

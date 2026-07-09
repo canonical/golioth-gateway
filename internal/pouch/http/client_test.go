@@ -98,16 +98,19 @@ func TestWriteUplink_SlashVariants_NoDoubleSlash(t *testing.T) {
 		name       string
 		addrSuffix string
 		uplinkPath string
+		statusCode int
 	}{
-		{name: "no redundant slashes", addrSuffix: "", uplinkPath: "uplink"},
-		{name: "trailing slash on address", addrSuffix: "/", uplinkPath: "uplink"},
-		{name: "leading slash on path", addrSuffix: "", uplinkPath: "/uplink"},
-		{name: "slashes on both", addrSuffix: "/", uplinkPath: "/uplink"},
+		{name: "no redundant slashes", addrSuffix: "", uplinkPath: "uplink", statusCode: http.StatusOK},
+		{name: "trailing slash on address", addrSuffix: "/", uplinkPath: "uplink", statusCode: http.StatusOK},
+		{name: "leading slash on path", addrSuffix: "", uplinkPath: "/uplink", statusCode: http.StatusOK},
+		{name: "slashes on both", addrSuffix: "/", uplinkPath: "/uplink", statusCode: http.StatusOK},
+		{name: "201 status code", addrSuffix: "", uplinkPath: "uplink", statusCode: http.StatusCreated},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, "/uplink", r.URL.Path)
+				w.WriteHeader(tt.statusCode)
 				_, _ = w.Write([]byte("down"))
 			}))
 			t.Cleanup(srv.Close)

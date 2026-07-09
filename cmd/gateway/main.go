@@ -45,10 +45,24 @@ func run(ctx context.Context, w io.Writer) error {
 		return fmt.Errorf("cannot load configuration: %w", err)
 	}
 
+	mTLS, err := cfg.MTLSCert()
+	if err != nil {
+		return fmt.Errorf("cannot configure mTLS: %w", err)
+	}
+	var certs []tls.Certificate
+	if mTLS != nil {
+		certs = append(certs, *mTLS)
+		logger.Info("configuring gateway with mTLS")
+	}
+
 	httpClient := &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.InsecureTLS},
+			TLSClientConfig: &tls.Config{
+				MinVersion:         tls.VersionTLS12,
+				InsecureSkipVerify: cfg.InsecureTLS,
+				Certificates:       certs,
+			},
 		},
 	}
 	if cfg.InsecureTLS {
