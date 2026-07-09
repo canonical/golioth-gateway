@@ -107,6 +107,7 @@ func TestWriteBrokerCertificateSNRMismatchWrites(t *testing.T) {
 	s.peerInfoSet = true
 	require.NoError(t, s.WriteBrokerCertificate(context.Background(), push.PEM))
 	assert.Greater(t, chars[serverCertUUID].writeCount(), 0)
+	assert.True(t, bytes.HasPrefix(push.PEM, chars[serverCertUUID].writes[0][headerSize:]))
 }
 
 func TestWriteDownlinkEmptyIsNoOp(t *testing.T) {

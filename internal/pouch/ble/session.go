@@ -148,11 +148,7 @@ func (s *IncomingSession) WriteBrokerCertificate(ctx context.Context, cert []byt
 		}
 	}
 
-	der, err := certDER(cert)
-	if err != nil {
-		return fmt.Errorf("get cert DER: %w", err)
-	}
-	return s.sendOnChar(ctx, s.serverCertChar, der)
+	return s.sendOnChar(ctx, s.serverCertChar, cert)
 }
 
 // ReadDeviceCertificate reads the peer's device certificate.
