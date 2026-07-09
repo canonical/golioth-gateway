@@ -17,6 +17,8 @@
 #   gateway-server-device-cert-path  Path to the device certificate
 #   gateway-cert-cache-ttl-seconds   Server certificate cache TTL (default 86400)
 #   gateway-ble-target-macs          Comma-separated BLE peripheral MAC addresses
+#   gateway-crt-pem-b64              Base64 encoded cert PEM
+#   gateway-key-pem-b64              Base64 encoded key PEM
 #
 # Values are written to per-service env files under $SNAP_DATA and the
 # affected service is restarted so that changes take effect immediately.
@@ -54,16 +56,24 @@ gw_server_uplink_path=$(snapctl get gateway-server-uplink-path)
 gw_server_device_cert_path=$(snapctl get gateway-server-device-cert-path)
 gw_cert_cache_ttl=$(snapctl get gateway-cert-cache-ttl-seconds)
 gw_ble_target_macs=$(snapctl get gateway-ble-target-macs)
+gw_crt_pem_b64=$(snapctl get gateway-crt-pem-b64)
+gw_key_pem_b64=$(snapctl get gateway-key-pem-b64)
 
 {
-    [ -n "$gw_server_address" ]        && printf 'GATEWAY_SERVER_ADDRESS=%s\n'         "$gw_server_address"
-    [ -n "$gw_insecure_tls" ]          && printf 'GATEWAY_INSECURE_TLS=%s\n'           "$gw_insecure_tls"
-    [ -n "$gw_server_cert_path" ]      && printf 'GATEWAY_SERVER_CERT_PATH=%s\n'       "$gw_server_cert_path"
-    [ -n "$gw_server_uplink_path" ]    && printf 'GATEWAY_SERVER_UPLINK_PATH=%s\n'     "$gw_server_uplink_path"
+    [ -n "$gw_server_address" ]          && printf 'GATEWAY_SERVER_ADDRESS=%s\n'          "$gw_server_address"
+    [ -n "$gw_insecure_tls" ]            && printf 'GATEWAY_INSECURE_TLS=%s\n'            "$gw_insecure_tls"
+    [ -n "$gw_server_cert_path" ]        && printf 'GATEWAY_SERVER_CERT_PATH=%s\n'        "$gw_server_cert_path"
+    [ -n "$gw_server_uplink_path" ]      && printf 'GATEWAY_SERVER_UPLINK_PATH=%s\n'      "$gw_server_uplink_path"
     [ -n "$gw_server_device_cert_path" ] && printf 'GATEWAY_SERVER_DEVICE_CERT_PATH=%s\n' "$gw_server_device_cert_path"
-    [ -n "$gw_cert_cache_ttl" ]        && printf 'GATEWAY_CERT_CACHE_TTL_SECONDS=%s\n' "$gw_cert_cache_ttl"
-    [ -n "$gw_ble_target_macs" ]       && printf 'GATEWAY_BLE_TARGET_MACS=%s\n'        "$gw_ble_target_macs"
+    [ -n "$gw_cert_cache_ttl" ]          && printf 'GATEWAY_CERT_CACHE_TTL_SECONDS=%s\n'  "$gw_cert_cache_ttl"
+    [ -n "$gw_ble_target_macs" ]         && printf 'GATEWAY_BLE_TARGET_MACS=%s\n'         "$gw_ble_target_macs"
+    [ -n "$gw_crt_pem_b64" ]             && printf 'GATEWAY_CRT_PEM_B64=%s\n'             "$gw_crt_pem_b64"
+    [ -n "$gw_key_pem_b64" ]             && printf 'GATEWAY_KEY_PEM_B64=%s\n'             "$gw_key_pem_b64"
 } > "$GATEWAY_ENVFILE"
+
+# This file holds the gateway client private key (GATEWAY_KEY_PEM_B64). $SNAP_DATA
+# is world-traversable (0755) on classic systems, so restrict it to the owner.
+chmod 600 "$GATEWAY_ENVFILE"
 
 # The gateway requires a server address to run and ships disabled by default.
 # Only enable/restart it once that is configured; otherwise leave it stopped.
