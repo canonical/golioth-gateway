@@ -34,6 +34,14 @@ apps:
       - system-observe
       - var-lib-snapd-state-json
 
+  gateway:
+    command: bin/gateway-wrapper
+    daemon: simple
+    install-mode: disable
+    plugs:
+      - network
+      - bluez
+
 plugs:
   var-lib-snapd-state-json:
     interface: system-files
@@ -60,9 +68,11 @@ parts:
       # Use `go build` (not the plugin's `go install`) because Go refuses to
       # `install` cross-compiled binaries when GOBIN is set.
       go build -o "${CRAFT_PART_INSTALL}/bin/connect-agent" ./cmd/connect-agent/
+      go build -o "${CRAFT_PART_INSTALL}/bin/gateway" ./cmd/gateway/
 
   wrappers:
     plugin: dump
     source: snap/local
     organize:
       wrapper: bin/wrapper
+      gateway-wrapper: bin/gateway-wrapper

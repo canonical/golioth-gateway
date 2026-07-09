@@ -13,7 +13,6 @@ jobs:
   release:
     uses: canonical/telemetry-cicd-workflows/.github/workflows/release.yaml@main
     with:
-      # TODO: Re-enable snap artifact upload once approved in the store
       artifact-type: snap
       snap-channel: latest/beta
     secrets: inherit

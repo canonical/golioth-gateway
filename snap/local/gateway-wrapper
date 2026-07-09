@@ -1,0 +1,15 @@
+#!/bin/sh
+# Wrapper for the gateway binary.
+# Sources the env file written by the configure hook so that settings
+# applied via `snap set connect-agent gateway-*` are visible to the process.
+ENVFILE="$SNAP_DATA/.gateway.env"
+if [ -f "$ENVFILE" ]; then
+    # Source the env file so every KEY=VALUE is exported to the process.
+    # Sourcing (rather than `export $(... | xargs)`) preserves values that
+    # contain whitespace, e.g. "AA:BB, CC:DD" for gateway-ble-target-macs.
+    set -a
+    # shellcheck disable=SC1090
+    . "$ENVFILE"
+    set +a
+fi
+exec "$SNAP/bin/gateway"

@@ -1,6 +1,6 @@
 #!/bin/sh
 # configure hook — called by snapd whenever `snap set connect-agent ...` is run.
-# Supported keys:
+# Supported keys (connect-agent service):
 #   mqtt-endpoint      MQTT broker URL  (default mqtt://localhost:1883)
 #   mqtt-email         Account e-mail used as the global topic namespace root
 #   mqtt-qos           MQTT quality-of-service level (0, 1, or 2; default 1)
@@ -9,12 +9,23 @@
 #   mqtt-broker-insecure  Skip TLS verification for the broker (true/false; default false)
 #   log-level          Log verbosity (DEBUG, INFO, WARN, ERROR; default INFO)
 #
-# Values are written to $SNAP_DATA/.env and the service is restarted
-# so that changes take effect immediately.
+# Supported keys (gateway service):
+#   gateway-server-address           Pouch HTTP server URL (required to run)
+#   gateway-insecure-tls             Skip TLS verification for the server (true/false; default false)
+#   gateway-server-cert-path         Path to the broker/server certificate
+#   gateway-server-uplink-path       HTTP path used for device uplinks
+#   gateway-server-device-cert-path  Path to the device certificate
+#   gateway-cert-cache-ttl-seconds   Server certificate cache TTL (default 86400)
+#   gateway-ble-target-macs          Comma-separated BLE peripheral MAC addresses
+#
+# Values are written to per-service env files under $SNAP_DATA and the
+# affected service is restarted so that changes take effect immediately.
 set -e
 
 ENVFILE="$SNAP_DATA/.env"
+GATEWAY_ENVFILE="$SNAP_DATA/.gateway.env"
 
+# --- connect-agent service ---------------------------------------------------
 endpoint=$(snapctl get mqtt-endpoint)
 email=$(snapctl get mqtt-email)
 qos=$(snapctl get mqtt-qos)
@@ -33,4 +44,34 @@ log_level=$(snapctl get log-level)
     [ -n "$log_level" ]    && printf 'LOG_LEVEL=%s\n'         "$log_level"
 } > "$ENVFILE"
 
-snapctl restart connect-agent
+snapctl restart "${SNAP_INSTANCE_NAME}.connect-agent"
+
+# --- gateway service ---------------------------------------------------------
+gw_server_address=$(snapctl get gateway-server-address)
+gw_insecure_tls=$(snapctl get gateway-insecure-tls)
+gw_server_cert_path=$(snapctl get gateway-server-cert-path)
+gw_server_uplink_path=$(snapctl get gateway-server-uplink-path)
+gw_server_device_cert_path=$(snapctl get gateway-server-device-cert-path)
+gw_cert_cache_ttl=$(snapctl get gateway-cert-cache-ttl-seconds)
+gw_ble_target_macs=$(snapctl get gateway-ble-target-macs)
+
+{
+    [ -n "$gw_server_address" ]        && printf 'GATEWAY_SERVER_ADDRESS=%s\n'         "$gw_server_address"
+    [ -n "$gw_insecure_tls" ]          && printf 'GATEWAY_INSECURE_TLS=%s\n'           "$gw_insecure_tls"
+    [ -n "$gw_server_cert_path" ]      && printf 'GATEWAY_SERVER_CERT_PATH=%s\n'       "$gw_server_cert_path"
+    [ -n "$gw_server_uplink_path" ]    && printf 'GATEWAY_SERVER_UPLINK_PATH=%s\n'     "$gw_server_uplink_path"
+    [ -n "$gw_server_device_cert_path" ] && printf 'GATEWAY_SERVER_DEVICE_CERT_PATH=%s\n' "$gw_server_device_cert_path"
+    [ -n "$gw_cert_cache_ttl" ]        && printf 'GATEWAY_CERT_CACHE_TTL_SECONDS=%s\n' "$gw_cert_cache_ttl"
+    [ -n "$gw_ble_target_macs" ]       && printf 'GATEWAY_BLE_TARGET_MACS=%s\n'        "$gw_ble_target_macs"
+} > "$GATEWAY_ENVFILE"
+
+# The gateway requires a server address to run and ships disabled by default.
+# Only enable/restart it once that is configured; otherwise leave it stopped.
+# `snapctl start --enable` does not restart an already-running service, so an
+# explicit restart follows to pick up changes to $SNAP_DATA/.gateway.env.
+if [ -n "$gw_server_address" ]; then
+    snapctl start --enable "${SNAP_INSTANCE_NAME}.gateway"
+    snapctl restart "${SNAP_INSTANCE_NAME}.gateway"
+else
+    snapctl stop --disable "${SNAP_INSTANCE_NAME}.gateway" 2>/dev/null || true
+fi
