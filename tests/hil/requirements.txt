@@ -1,0 +1,6 @@
+# HIL pytest harness dependencies.
+# Install into a venv: python3 -m venv .venv && \
+#   .venv/bin/python -m pip install -r requirements.txt
+pytest==9.1.1
+# Golioth REST client. Not on PyPI, so install from the repo at a pinned tag.
+golioth @ git+https://github.com/golioth/python-golioth-tools@v0.9.0

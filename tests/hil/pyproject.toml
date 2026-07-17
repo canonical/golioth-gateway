@@ -1,0 +1,8 @@
+[project]
+name = "pouch-gateway-hil"
+version = "0.0.0"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+markers = ["hil: end-to-end test requiring bench hardware"]
