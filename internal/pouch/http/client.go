@@ -28,7 +28,7 @@ import (
 
 // maxResponseBytes caps HTTP response bodies to prevent unbounded
 // allocation from a misbehaving upstream.
-const maxResponseBytes = 64 * 1024
+const maxResponseBytes = 50 * 1024 * 1024 // 50MiB
 
 // DeviceTransport opens pouch.OutgoingSessions to an upstream broker over
 // HTTP.

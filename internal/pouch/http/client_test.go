@@ -49,11 +49,11 @@ func TestReadBrokerCertificate(t *testing.T) {
 			wantErrSub: "502",
 		},
 		{
-			name: "response body is capped at 64 KiB",
+			name: "response body is capped at 50 MiB",
 			handler: func(w http.ResponseWriter, r *http.Request) {
-				_, _ = w.Write(bytes.Repeat([]byte("A"), 128*1024))
+				_, _ = w.Write(bytes.Repeat([]byte("A"), 51*1024*1024))
 			},
-			wantBody: bytes.Repeat([]byte("A"), 64*1024),
+			wantBody: bytes.Repeat([]byte("A"), 50*1024*1024),
 		},
 	}
 	for _, tt := range tests {
