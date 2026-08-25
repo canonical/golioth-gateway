@@ -3,16 +3,12 @@ package hooks
 import (
 	"cmp"
 	"fmt"
-	"strings"
-	"time"
 
 	mochi "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/packets"
 
 	"github.com/canonical/connect-agent/internal/peercred"
 )
-
-const publisherCacheTTL = 5 * time.Minute
 
 // localPublisher is the reserved publisher segment assigned to every sideloaded
 // (--dangerous/devmode) snap, which has no store publisher. Collapsing all such
@@ -117,26 +113,20 @@ func (h *Hook) snapPublisher(clientID string) (string, error) {
 }
 
 // isAllowedSubscription verifies that a snap may subscribe to a global topic.
-// It rejects topics whose publisher segment matches a known store account
-// (anti-impersonation). For subscriptions within this device's own account it
-// also enforces that the topic's publisher segment matches the connecting
-// snap's publisher, preserving inter-snap isolation between publishers that
-// share the device. Subscriptions targeting another account's namespace (for
-// example a cross-account rule granted through TMS) skip the publisher-ownership
-// check and are authorized by the broker via OpenFGA instead.
+// Within this device's own account it enforces that the topic's publisher
+// segment matches the connecting snap's publisher, preserving inter-snap
+// isolation between publishers that share the device. Subscriptions targeting
+// another account's namespace (for example a cross-account rule granted through
+// TMS) skip that check and are authorized by the broker via OpenFGA instead.
+//
+// There is deliberately no anti-impersonation check on the publisher segment:
+// within the account the ownership check below already subsumes it, and across
+// accounts it would reject the very cross-account grants TMS exists to issue.
+// Impersonation is a publish-side concern, enforced by isAllowedPublishTopic.
 func (h *Hook) isAllowedSubscription(topic, snapPublisher string) bool {
-	levels := strings.Split(topic, "/")[1:]
-	if len(levels) < 2 {
-		h.Log.Warn("global topic missing publisher/device segments", "topic", topic)
-		return false
-	}
-
-	publisherID := levels[1]
-
-	// Reject if the publisher ID matches a known store account; this prevents
-	// impersonation of known publishers.
-	if h.lookupPublisherKnown(publisherID) {
-		h.Log.Info("publisher is a registered store account", "publisher", publisherID)
+	t, ok := parseGlobalTopic(topic)
+	if !ok {
+		h.Log.Warn("global topic missing account/device/publisher segments", "topic", topic)
 		return false
 	}
 
@@ -144,45 +134,13 @@ func (h *Hook) isAllowedSubscription(topic, snapPublisher string) bool {
 	// authorized by the broker (OpenFGA), e.g. a rule granted via TMS. The
 	// publisher-ownership check below only enforces inter-snap isolation within
 	// this device's own account, so it does not apply to foreign accounts.
-	if levels[0] != h.accountNamespace() {
+	if t.Account != h.accountNamespace() {
 		return true
 	}
 
-	if !isAllowedPublishTopic(topic, snapPublisher) {
+	if t.Publisher != snapPublisher {
 		h.Log.Warn("topic not allowed for subscription", "topic", topic)
 		return false
 	}
 	return true
-}
-
-// lookupPublisherKnown checks whether publisherID is a known store account,
-// using a TTL cache to avoid repeated snapd API calls.
-func (h *Hook) lookupPublisherKnown(publisherID string) bool {
-	h.publisherCacheMu.RLock()
-	entry, ok := h.publisherCache[publisherID]
-	h.publisherCacheMu.RUnlock()
-
-	if ok && time.Since(entry.checked) < publisherCacheTTL {
-		return entry.known
-	}
-
-	known := h.isKnownAccount(publisherID)
-
-	h.publisherCacheMu.Lock()
-	h.publisherCache[publisherID] = publisherCacheEntry{known: known, checked: time.Now()}
-	h.publisherCacheMu.Unlock()
-
-	return known
-}
-
-// isKnownAccount queries snapd to check if publisherID matches a registered
-// store account by username or account-id.
-func (h *Hook) isKnownAccount(publisherID string) bool {
-	for _, key := range []string{"username", "account-id"} {
-		results, err := h.snapd.KnownAssertions("account", map[string]string{key: publisherID})
-		if err == nil && len(results) > 0 {
-			return true
-		}
-	}
-	return false
 }

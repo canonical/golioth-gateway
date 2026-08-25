@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"sync"
 	"time"
 )
@@ -149,37 +148,4 @@ func (c *Client) FindSnap(name string) (*SnapInfo, error) {
 		return info, nil
 	}
 	return c.findStoreSnap(name)
-}
-
-// Assertion is a parsed snap assertion with string headers.
-type Assertion struct {
-	Headers map[string]string
-}
-
-// KnownAssertions queries snapd for assertions of the given type,
-// optionally filtered by the provided header key-value pairs.
-func (c *Client) KnownAssertions(assertionType string, headers map[string]string) ([]Assertion, error) {
-	qp := url.Values{}
-	for k, v := range headers {
-		qp.Set(k, v)
-	}
-
-	reqPath := "/v2/assertions/" + assertionType
-	if encoded := qp.Encode(); encoded != "" {
-		reqPath += "?" + encoded
-	}
-
-	// The assertions endpoint returns raw text, not JSON.
-	resp, err := c.httpClient.Get("http://localhost" + reqPath)
-	if err != nil {
-		return nil, fmt.Errorf("snapd assertions request %s: %w", reqPath, err)
-	}
-	defer resp.Body.Close() //nolint:errcheck
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("reading assertions response: %w", err)
-	}
-
-	return parseAssertionStream(body), nil
 }

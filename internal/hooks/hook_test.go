@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -45,7 +46,6 @@ func newTestHook(t *testing.T, cfg config.Config) *Hook {
 		cfg:            cfg,
 		deviceID:       "serial.model.brand",
 		snapPublishers: make(map[string]snapPublisherEntry),
-		publisherCache: make(map[string]publisherCacheEntry),
 		ownerFn:        fakeOwner,
 	}
 }
@@ -74,17 +74,6 @@ func defaultCfg() config.Config {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func fakeSnapdTransport(hasAssertions bool) http.RoundTripper {
-	return roundTripFunc(func(_ *http.Request) (*http.Response, error) {
-		w := httptest.NewRecorder()
-		w.WriteHeader(http.StatusOK)
-		if hasAssertions {
-			_, _ = w.WriteString("type: account\naccount-id: abc123\nusername: testuser\n")
-		}
-		return w.Result(), nil
-	})
-}
 
 // snapdEnvelope returns a RoundTripper that wraps result in a snapd JSON response.
 func snapdEnvelope(statusCode int, result any) roundTripFunc {
@@ -153,6 +142,48 @@ func TestAccountNamespace(t *testing.T) {
 	}
 }
 
+// --- parseGlobalTopic ---
+
+func TestParseGlobalTopic(t *testing.T) {
+	tests := []struct {
+		name  string
+		topic string
+		want  globalTopic
+		ok    bool
+	}{
+		{"full topic", "/acct/dev/pub/sensor/temp",
+			globalTopic{Account: "acct", Device: "dev", Publisher: "pub", Local: []string{"sensor", "temp"}}, true},
+		{"no local levels", "/acct/dev/pub",
+			globalTopic{Account: "acct", Device: "dev", Publisher: "pub", Local: []string{}}, true},
+		{"device wildcard", "/acct/+/pub/commands",
+			globalTopic{Account: "acct", Device: "+", Publisher: "pub", Local: []string{"commands"}}, true},
+		{"response subtree", "/acct/dev/pub/_http-response/corr",
+			globalTopic{Account: "acct", Device: "dev", Publisher: "pub", Local: []string{"_http-response", "corr"}}, true},
+		{"missing publisher", "/acct/dev", globalTopic{}, false},
+		{"single level", "/acct", globalTopic{}, false},
+		{"local topic", "sensor/temp/extra", globalTopic{}, false},
+		{"empty", "", globalTopic{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := parseGlobalTopic(tt.topic)
+			if ok != tt.ok {
+				t.Fatalf("ok = %v, want %v", ok, tt.ok)
+			}
+			if !ok {
+				return
+			}
+			if got.Account != tt.want.Account || got.Device != tt.want.Device ||
+				got.Publisher != tt.want.Publisher {
+				t.Fatalf("got %+v, want %+v", got, tt.want)
+			}
+			if !slices.Equal(got.Local, tt.want.Local) {
+				t.Fatalf("local = %q, want %q", got.Local, tt.want.Local)
+			}
+		})
+	}
+}
+
 // --- isAllowedPublishTopic ---
 
 func TestIsAllowedPublishTopic(t *testing.T) {
@@ -214,9 +245,6 @@ func TestResolvePublishTopic(t *testing.T) {
 
 func TestResolveSubscribeTopic(t *testing.T) {
 	h := newTestHook(t, defaultCfg())
-	// Prime cache so global-topic tests don't trigger snapd calls.
-	h.publisherCache["serial.model.brand"] = publisherCacheEntry{known: false, checked: time.Now()}
-	h.publisherCache["+"] = publisherCacheEntry{known: false, checked: time.Now()}
 
 	tests := []struct {
 		name  string
@@ -250,20 +278,19 @@ func TestIsAllowedSubscription(t *testing.T) {
 		name  string
 		topic string
 		pub   string
-		known bool
 		want  bool
 	}{
-		{"valid", "/account-uuid/serial.model.brand/mypub/data", "mypub", false, true},
-		{"same-account publisher mismatch denied", "/account-uuid/serial.model.brand/otherpub/data", "mypub", false, false},
-		{"known account denied", "/account-uuid/serial.model.brand/mypub/local", "mypub", true, false},
-		{"cross-account publisher mismatch allowed", "/other-account/+/local/gas", "mypub", false, true},
+		{"valid", "/account-uuid/serial.model.brand/mypub/data", "mypub", true},
+		{"same-account publisher mismatch denied", "/account-uuid/serial.model.brand/otherpub/data", "mypub", false},
+		{"cross-account publisher mismatch allowed", "/other-account/+/local/gas", "mypub", true},
+		// A cross-account grant necessarily names a real store publisher's
+		// segment, so rejecting those would break every rule TMS can issue.
+		{"cross-account store publisher allowed", "/other-account/other-device/canonical/data", "mypub", true},
+		{"malformed topic denied", "/account-uuid/serial.model.brand", "mypub", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newTestHook(t, defaultCfg())
-			h.snapd = snapdclient.NewWithHTTPClient(&http.Client{
-				Transport: fakeSnapdTransport(tt.known),
-			})
 			if got := h.isAllowedSubscription(tt.topic, tt.pub); got != tt.want {
 				t.Fatalf("got %v, want %v", got, tt.want)
 			}
@@ -424,73 +451,6 @@ func TestInit(t *testing.T) {
 		}
 		if err := newBareHook().Init(opts); err == nil {
 			t.Fatal("expected error for invalid endpoint")
-		}
-	})
-}
-
-// --- isKnownAccount + lookupPublisherKnown ---
-
-func TestIsKnownAccount(t *testing.T) {
-	tests := []struct {
-		name          string
-		hasAssertions bool
-		networkErr    bool
-		want          bool
-	}{
-		{"found", true, false, true},
-		{"not found", false, false, false},
-		{"network error", false, true, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h := newTestHook(t, defaultCfg())
-			var transport http.RoundTripper
-			if tt.networkErr {
-				transport = roundTripFunc(func(_ *http.Request) (*http.Response, error) {
-					return nil, fmt.Errorf("connection refused")
-				})
-			} else {
-				transport = fakeSnapdTransport(tt.hasAssertions)
-			}
-			h.snapd = snapdclient.NewWithHTTPClient(&http.Client{Transport: transport})
-			if got := h.isKnownAccount("publisher"); got != tt.want {
-				t.Fatalf("got %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestLookupPublisherKnown(t *testing.T) {
-	t.Run("cache miss", func(t *testing.T) {
-		h := newTestHook(t, defaultCfg())
-		h.snapd = snapdclient.NewWithHTTPClient(&http.Client{Transport: fakeSnapdTransport(true)})
-		if !h.lookupPublisherKnown("testuser") {
-			t.Fatal("expected true")
-		}
-		h.publisherCacheMu.RLock()
-		_, ok := h.publisherCache["testuser"]
-		h.publisherCacheMu.RUnlock()
-		if !ok {
-			t.Fatal("expected cache entry")
-		}
-	})
-
-	t.Run("cache hit", func(t *testing.T) {
-		h := newTestHook(t, defaultCfg())
-		h.publisherCache["cached"] = publisherCacheEntry{known: true, checked: time.Now()}
-		if !h.lookupPublisherKnown("cached") {
-			t.Fatal("expected true from cache")
-		}
-	})
-
-	t.Run("cache expired", func(t *testing.T) {
-		h := newTestHook(t, defaultCfg())
-		h.snapd = snapdclient.NewWithHTTPClient(&http.Client{Transport: fakeSnapdTransport(false)})
-		h.publisherCache["expired"] = publisherCacheEntry{
-			known: true, checked: time.Now().Add(-2 * publisherCacheTTL),
-		}
-		if h.lookupPublisherKnown("expired") {
-			t.Fatal("expected false after cache expired")
 		}
 	})
 }

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"net/url"
 	"sync"
-	"time"
 
 	"github.com/eclipse/paho.golang/autopaho"
 	mochi "github.com/mochi-mqtt/server/v2"
@@ -68,10 +67,6 @@ type Hook struct {
 	snapPublishersMu sync.RWMutex
 	snapPublishers   map[string]snapPublisherEntry
 
-	// publisherCache caches publisher identity lookups with TTL.
-	publisherCacheMu sync.RWMutex
-	publisherCache   map[string]publisherCacheEntry
-
 	// desiredSubs is the set of remote topic filters that must be active on
 	// the remote broker. It is the source of truth replayed by
 	// resubscribeAll on every connection-up, so subscriptions survive a
@@ -89,12 +84,6 @@ type Hook struct {
 type snapPublisherEntry struct {
 	publisher string
 	client    *mochi.Client
-}
-
-// publisherCacheEntry holds a cached result from a publisher identity lookup.
-type publisherCacheEntry struct {
-	known   bool
-	checked time.Time
 }
 
 // New returns a Hook ready to be registered with a mochi server.
@@ -136,7 +125,6 @@ func (h *Hook) Init(cfg any) error {
 	h.cfg = opts.Cfg
 	h.snapd = snapdclient.Default()
 	h.snapPublishers = make(map[string]snapPublisherEntry)
-	h.publisherCache = make(map[string]publisherCacheEntry)
 	h.desiredSubs = make(map[string]struct{})
 	h.ownerFn = peercred.Owner
 	if h.rpc == nil {

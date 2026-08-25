@@ -208,12 +208,10 @@ func (h *Hook) OnPacketEncode(cl *mochi.Client, pk packets.Packet) packets.Packe
 		return pk
 	}
 
-	// Global topics have the form: /<email>/<deviceID>/<publisher>/<local...>
-	levels := strings.Split(pk.TopicName, "/")
-	levels = levels[1:] // drop leading empty element from leading '/'
-
-	if len(levels) <= 2 {
-		h.Log.Warn("topic too short for global namespace stripping", "topic", pk.TopicName)
+	// Global topics have the form: /<account>/<deviceID>/<publisher>/<local...>
+	t, ok := parseGlobalTopic(pk.TopicName)
+	if !ok {
+		h.Log.Warn("topic not in the global namespace; not stripping", "topic", pk.TopicName)
 		return pk
 	}
 
@@ -224,11 +222,11 @@ func (h *Hook) OnPacketEncode(cl *mochi.Client, pk packets.Packet) packets.Packe
 	}
 
 	// Only strip when the message is addressed to this device/publisher.
-	if h.deviceID != levels[1] || publisher != levels[2] {
+	if h.deviceID != t.Device || publisher != t.Publisher {
 		return pk
 	}
 
-	pk.TopicName = strings.Join(levels[3:], "/")
+	pk.TopicName = strings.Join(t.Local, "/")
 	return pk
 }
 
@@ -585,32 +583,64 @@ func (h *Hook) deliverHTTPResponse(pub *paho.Publish) bool {
 	return true
 }
 
+// globalTopic holds the three fixed segments of a topic in the global
+// namespace, plus the local levels that follow them.
+type globalTopic struct {
+	Account   string
+	Device    string
+	Publisher string
+	Local     []string
+}
+
+// parseGlobalTopic splits a global-namespace topic into its segments:
+//
+//	/<account>/<device>/<publisher>/<local...>
+//
+// The leading slash yields an empty first element, which is dropped, so the
+// three fixed segments are the first three remaining levels. It reports false
+// unless the topic is in the global namespace and carries all three.
+func parseGlobalTopic(topic string) (globalTopic, bool) {
+	if !strings.HasPrefix(topic, "/") {
+		return globalTopic{}, false
+	}
+
+	levels := strings.Split(topic, "/")[1:]
+	if len(levels) < 3 {
+		return globalTopic{}, false
+	}
+
+	return globalTopic{
+		Account:   levels[0],
+		Device:    levels[1],
+		Publisher: levels[2],
+		Local:     levels[3:],
+	}, true
+}
+
 // isHTTPResponseTopic reports whether topic belongs to the reserved HTTP
-// response subtree. Response topics have the fixed structure
+// response subtree:
 //
 //	/<account>/<deviceID>/<publisher>/_http-response/<correlation>
 //
-// so the reserved segment is matched as an exact topic level at index 4 (after
-// the leading empty segment from the leading slash) rather than as a substring,
-// which would misclassify unrelated topics that merely contain the segment
-// elsewhere in their path.
+// The reserved segment is matched as an exact topic level rather than as a
+// substring, which would misclassify unrelated topics that merely contain the
+// segment elsewhere in their path.
 func isHTTPResponseTopic(topic string) bool {
-	levels := strings.Split(topic, "/")
-	const reservedLevel = 4
-	// A valid response topic has a correlation segment after the reserved one.
-	if len(levels) <= reservedLevel+1 {
+	t, ok := parseGlobalTopic(topic)
+	if !ok {
 		return false
 	}
-	return levels[reservedLevel] == httpResponsePrefix
+
+	// A valid response topic has a correlation segment after the reserved one.
+	return len(t.Local) >= 2 && t.Local[0] == httpResponsePrefix
 }
 
 // isAllowedPublishTopic checks whether snapPublisher owns the given global topic.
-// Global topics have the structure: /<accountNamespace>/<deviceID>/<publisher>/<local...>
 func isAllowedPublishTopic(topic, snapPublisher string) bool {
-	levels := strings.Split(topic, "/")[1:]
-	if len(levels) <= 2 {
+	t, ok := parseGlobalTopic(topic)
+	if !ok {
 		return false
 	}
 
-	return levels[2] == snapPublisher
+	return t.Publisher == snapPublisher
 }
