@@ -4,13 +4,13 @@ on:
     - cron: 0 3 * * *
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   check-update:
+    permissions:
+      contents: write # push the collection update branch
+      pull-requests: write # open the PR with the updates
     uses: canonical/telemetry-brain/.github/workflows/auto_update_collections.yaml@main
     secrets:
       TELEMETRY_BRAIN_TOKEN: ${{ secrets.TELEMETRY_BRAIN_TOKEN }}
-

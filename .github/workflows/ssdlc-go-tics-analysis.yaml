@@ -1,0 +1,20 @@
+name: SSDLC TiCS Analysis
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: 0 3 * * 1
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  tics:
+    permissions:
+      contents: read
+    uses: canonical/telemetry-ssdlc/.github/workflows/ssdlc-go-tics-analysis.yaml@main
+    secrets:
+      TICSAUTHTOKEN: ${{ secrets.TICSAUTHTOKEN }}
+      SSDLC_ARTIFACTS_TOKEN: ${{ secrets.SSDLC_ARTIFACTS_TOKEN }}

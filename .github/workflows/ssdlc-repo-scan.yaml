@@ -1,0 +1,16 @@
+name: SSDLC Repo Scan
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  repo-scan:
+    permissions:
+      contents: read
+    uses: canonical/telemetry-ssdlc/.github/workflows/ssdlc-repo-scan.yaml@main

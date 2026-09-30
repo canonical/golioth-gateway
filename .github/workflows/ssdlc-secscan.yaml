@@ -1,0 +1,16 @@
+name: SSDLC Secscan
+
+on:
+  schedule:
+    - cron: 30 1 * * MON
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  secscan:
+    permissions:
+      contents: read
+    uses: canonical/telemetry-ssdlc/.github/workflows/ssdlc-secscan.yaml@main
+    secrets:
+      SSDLC_ARTIFACTS_TOKEN: ${{ secrets.SSDLC_ARTIFACTS_TOKEN }}

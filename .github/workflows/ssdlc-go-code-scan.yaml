@@ -1,0 +1,16 @@
+name: SSDLC Code Scan
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  go-code-scan:
+    permissions:
+      contents: read
+    uses: canonical/telemetry-ssdlc/.github/workflows/ssdlc-go-code-scan.yaml@main

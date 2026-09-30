@@ -3,6 +3,7 @@ package httpserver
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"net"
 	"strconv"
 
@@ -79,10 +80,14 @@ func ownerForRemoteAddr(remoteAddr string) (pid int32, uid uint32, err error) {
 	if err != nil {
 		return 0, 0, fmt.Errorf("invalid remote port %q: %w", portStr, err)
 	}
+	if port < 0 || port > math.MaxUint16 {
+		return 0, 0, fmt.Errorf("remote port %d out of range", port)
+	}
+	localPort := uint16(port)
 	ip := net.ParseIP(host)
 
 	accept := func(e *netstat.SockTabEntry) bool {
-		return e.LocalAddr != nil && e.LocalAddr.Port == uint16(port)
+		return e.LocalAddr != nil && e.LocalAddr.Port == localPort
 	}
 
 	var entries []netstat.SockTabEntry
@@ -100,6 +105,9 @@ func ownerForRemoteAddr(remoteAddr string) (pid int32, uid uint32, err error) {
 		}
 		if ip != nil && e.LocalAddr.IP != nil && !ip.Equal(e.LocalAddr.IP) {
 			continue
+		}
+		if e.Process.Pid < 0 || e.Process.Pid > math.MaxInt32 {
+			return 0, 0, fmt.Errorf("pid %d out of range", e.Process.Pid)
 		}
 		return int32(e.Process.Pid), e.UID, nil
 	}

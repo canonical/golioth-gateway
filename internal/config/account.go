@@ -24,7 +24,7 @@ func readAccountID(path string) (string, error) {
 		path = defaultAccountIDPath()
 	}
 
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -39,7 +39,7 @@ func readAccountID(path string) (string, error) {
 func SaveAccountID(id string) error {
 	path := defaultAccountIDPath()
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return fmt.Errorf("creating account ID directory: %w", err)
 	}
 

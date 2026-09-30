@@ -73,7 +73,7 @@ var allowedServices = map[string]bool{
 func Owner(pid int32) (Identity, error) {
 	path := fmt.Sprintf("/proc/%d/cgroup", pid)
 
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304
 	if err != nil {
 		return Identity{}, fmt.Errorf("peercred: open %s: %w", path, err)
 	}

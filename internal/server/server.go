@@ -36,7 +36,7 @@ func New(cfg config.Config, logger *slog.Logger, hook *hooks.Hook) (*mochi.Serve
 	}
 
 	// Ensure the socket directory exists before the listener tries to bind.
-	if err := os.MkdirAll(filepath.Dir(cfg.SocketPath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(cfg.SocketPath), 0755); err != nil { // #nosec G301
 		return nil, fmt.Errorf("could not create socket directory: %w", err)
 	}
 
@@ -51,7 +51,7 @@ func New(cfg config.Config, logger *slog.Logger, hook *hooks.Hook) (*mochi.Serve
 
 	// Make the socket accessible to other snaps connected via the content
 	// interface. The default 0755 prevents non-root processes from connecting.
-	if err := os.Chmod(cfg.SocketPath, 0666); err != nil {
+	if err := os.Chmod(cfg.SocketPath, 0666); err != nil { // #nosec G302
 		return nil, fmt.Errorf("could not set socket permissions: %w", err)
 	}
 

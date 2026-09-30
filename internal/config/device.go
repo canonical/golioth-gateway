@@ -52,7 +52,7 @@ func readDeviceState(path string) (DeviceState, error) {
 		path = defaultStatePath
 	}
 
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304
 	if err != nil {
 		return DeviceState{}, fmt.Errorf("reading state file %s: %w", path, err)
 	}

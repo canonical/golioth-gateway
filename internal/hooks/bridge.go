@@ -97,7 +97,7 @@ func (h *Hook) newRemoteClientConfig(brokerURL *url.URL, deviceMacaroon string) 
 			return cp, nil
 		},
 		ClientConfig: paho.ClientConfig{
-			ClientID: h.deviceID + "-" + strconv.Itoa(1e4+rand.Int()%9e4),
+			ClientID: h.deviceID + "-" + strconv.Itoa(1e4+rand.Int()%9e4), // #nosec G404
 			OnClientError: func(err error) {
 				h.Log.Error("client error", "error", err)
 			},

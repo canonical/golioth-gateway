@@ -105,7 +105,7 @@ func ClientTLS(caFile string, insecure bool) (*tls.Config, error) {
 		return cfg, nil
 	}
 
-	caPEM, err := os.ReadFile(caFile)
+	caPEM, err := os.ReadFile(caFile) // #nosec G304
 	if err != nil {
 		return nil, fmt.Errorf("%w %q: %w", errReadClientCA, caFile, err)
 	}
@@ -130,7 +130,7 @@ func appendRootCA(cfg *tls.Config, path string) error {
 		return nil
 	}
 
-	rootCA, err := os.ReadFile(path)
+	rootCA, err := os.ReadFile(path) // #nosec G304
 	if err != nil {
 		return errors.Join(errLoadServerCA, err)
 	}
@@ -152,7 +152,7 @@ func certsValid(certPath, keyPath string) bool {
 		return false
 	}
 
-	pemData, err := os.ReadFile(certPath)
+	pemData, err := os.ReadFile(certPath) // #nosec G304
 	if err != nil {
 		return false
 	}
@@ -252,10 +252,10 @@ func generateServerCert(ca *caBundle) (certPEM, keyPEM []byte, err error) {
 
 // writeCertFiles writes the CA, server cert, and server key PEM data to disk.
 func writeCertFiles(caPath, certPath, keyPath string, caPEM, certPEM, keyPEM []byte) error {
-	if err := os.WriteFile(caPath, caPEM, 0644); err != nil {
+	if err := os.WriteFile(caPath, caPEM, 0600); err != nil {
 		return fmt.Errorf("writing CA cert: %w", err)
 	}
-	if err := os.WriteFile(certPath, certPEM, 0644); err != nil {
+	if err := os.WriteFile(certPath, certPEM, 0600); err != nil {
 		return fmt.Errorf("writing server cert: %w", err)
 	}
 	if err := os.WriteFile(keyPath, keyPEM, 0600); err != nil {

@@ -1,0 +1,7 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        canonical/telemetry-brain/*: ref-pin
+        canonical/telemetry-ssdlc/*: ref-pin
+        "*": hash-pin
