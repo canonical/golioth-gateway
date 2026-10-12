@@ -16,3 +16,5 @@ jobs:
     uses: canonical/telemetry-ssdlc/.github/workflows/release.yaml@main
     secrets:
       SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+      LAUNCHPAD_TOKEN: ${{ secrets.LAUNCHPAD_TOKEN }}
+      LAUNCHPAD_USER: ${{ secrets.LAUNCHPAD_USER }}
