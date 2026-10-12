@@ -1,7 +1,8 @@
 #!/bin/sh
 # Wrapper for the connect-agent binary.
-# Sources the env file written by the configure hook so that settings
-# applied via `snap set connect-agent ...` are visible to the process.
+# Sources the env file written by ConfDB save-view hooks so that settings
+# applied via ConfDB (`snap set <account-id>/connect-agent/mqtt-admin ...`)
+# are visible to the process.
 ENVFILE="$SNAP_DATA/.env"
 if [ -f "$ENVFILE" ]; then
     # Export each variable so child processes inherit them.

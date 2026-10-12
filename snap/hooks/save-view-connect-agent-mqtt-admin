@@ -1,0 +1,80 @@
+#!/bin/sh
+# save-view-connect-agent-mqtt-admin — invoked by snapd whenever a write is made
+# through the connect-agent/mqtt-admin confdb view (e.g. `snap set`).
+#
+# It reads the incoming view values from snapctl and updates $SNAP_DATA/.env
+# (the single source of truth), preserving unmentioned lines and comments.
+set -e
+umask 077
+
+ENVFILE="$SNAP_DATA/.env"
+
+update_var() {
+    file="$1"
+    key="$2"
+    val="$3"
+
+    if [ -z "$val" ]; then
+        if [ -f "$file" ]; then
+            grep -v "^${key}=" "$file" > "${file}.tmp.$$" || true
+            mv "${file}.tmp.$$" "$file"
+        fi
+        return 0
+    fi
+
+    # Reject multiline inputs to prevent orphaned continuation lines and shell injection
+    if [ "$(printf '%s' "$val" | tr -d '\015\012')" != "$val" ]; then
+        echo "ERROR: configuration value for $key cannot contain newlines" >&2
+        exit 1
+    fi
+
+    escaped=$(printf '%s' "$val" | sed "s/'/'\\\\''/g")
+    if [ -f "$file" ] && grep -q "^${key}=" "$file"; then
+        tmpfile="${file}.tmp.$$"
+        CONNECT_AGENT_ENV_VALUE="$escaped" awk -v k="$key" '
+            BEGIN { FS="="; v=ENVIRON["CONNECT_AGENT_ENV_VALUE"] }
+            $1 == k { print k "=\x27" v "\x27"; found=1; next }
+            { print }
+            END { if (!found) print k "=\x27" v "\x27" }
+        ' "$file" > "$tmpfile"
+        mv "$tmpfile" "$file"
+    else
+        printf "%s='%s'\n" "$key" "$escaped" >> "$file"
+    fi
+}
+
+changed=0
+
+set_view_var() {
+    view="$1"
+    field="$2"
+    env_key="$3"
+    file="$4"
+
+    new_val=$(snapctl get --view "$view" -t "$field" 2>/dev/null || true)
+    prev_val=$(snapctl get --view "$view" --previous -t "$field" 2>/dev/null || true)
+
+    # If the value did not change in this transaction, leave existing config untouched
+    [ "$new_val" = "$prev_val" ] && return 0
+
+    val=$(snapctl get --view "$view" "$field" 2>/dev/null || true)
+    update_var "$file" "$env_key" "$val"
+    changed=1
+}
+
+VIEW=":connect-agent-mqtt-admin"
+set_view_var "$VIEW" endpoint        "MQTT_ENDPOINT"        "$ENVFILE"
+set_view_var "$VIEW" email           "MQTT_EMAIL"           "$ENVFILE"
+set_view_var "$VIEW" qos             "MQTT_QOS"             "$ENVFILE"
+set_view_var "$VIEW" tms-url         "MQTT_TMS_URL"         "$ENVFILE"
+set_view_var "$VIEW" tms-insecure    "MQTT_TMS_INSECURE"    "$ENVFILE"
+set_view_var "$VIEW" broker-insecure "MQTT_BROKER_INSECURE" "$ENVFILE"
+set_view_var "$VIEW" log-level       "LOG_LEVEL"            "$ENVFILE"
+
+if [ -f "$ENVFILE" ]; then
+    chmod 600 "$ENVFILE"
+fi
+
+if [ "$changed" -eq 1 ]; then
+    snapctl restart "${SNAP_INSTANCE_NAME}.connect-agent"
+fi

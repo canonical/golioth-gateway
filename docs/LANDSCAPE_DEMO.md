@@ -46,14 +46,15 @@ sudo snap install --dangerous connect-agent_0.1.1_amd64.snap
 Configure and connect interfaces:
 
 ```bash
-sudo snap set connect-agent \
-  mqtt-endpoint=mqtts://telemetry.staging.canonical.com:8883 \
-  mqtt-email=<your-email> \
-  mqtt-tms-url=https://telemetry.staging.canonical.com/stg-telemetry-k8s-telemetry-management-service
+sudo snap set grfdXIiz3T5sFqCHdhL7a3hX6Fi9ANrF/connect-agent/mqtt-admin \
+  endpoint=mqtts://telemetry.staging.canonical.com:8883 \
+  email=<your-email> \
+  tms-url=https://telemetry.staging.canonical.com/stg-telemetry-k8s-telemetry-management-service
 
 sudo snap connect connect-agent:var-lib-snapd-state-json
 sudo snap connect connect-agent:snapd-control
 sudo snap connect connect-agent:system-observe
+sudo snap connect connect-agent:connect-agent-mqtt-admin
 sudo snap connect connect-agent:network-observe   # required: go-netstat reads /proc/net/tcp
 ```
 

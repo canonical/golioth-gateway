@@ -5,3 +5,12 @@
 *.out
 __pycache__/
 *.pyc
+
+# Snapcraft and ConfDB signing artifacts
+*.assert
+!snap/connect-agent-confdb-schema.assert
+snap/*-confdb-schema.json
+.craft/
+parts/
+prime/
+stage/

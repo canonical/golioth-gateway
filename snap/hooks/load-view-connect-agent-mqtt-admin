@@ -1,0 +1,28 @@
+#!/bin/sh
+# load-view-connect-agent-mqtt-admin — invoked by snapd whenever a read is made
+# through the connect-agent/mqtt-admin confdb view (e.g. `snap get`).
+#
+# It reads current values from $SNAP_DATA/.env (the single source of truth)
+# and loads them into snapd's view via `snapctl set --view`.
+set -e
+
+ENVFILE="$SNAP_DATA/.env"
+[ -f "$ENVFILE" ] || exit 0
+
+set -a
+# shellcheck disable=SC1090
+. "$ENVFILE"
+set +a
+
+set --
+[ -n "$MQTT_ENDPOINT" ]        && set -- "$@" "endpoint=$MQTT_ENDPOINT"
+[ -n "$MQTT_EMAIL" ]           && set -- "$@" "email=$MQTT_EMAIL"
+[ -n "$MQTT_QOS" ]             && set -- "$@" "qos=$MQTT_QOS"
+[ -n "$MQTT_TMS_URL" ]         && set -- "$@" "tms-url=$MQTT_TMS_URL"
+[ -n "$MQTT_TMS_INSECURE" ]    && set -- "$@" "tms-insecure=$MQTT_TMS_INSECURE"
+[ -n "$MQTT_BROKER_INSECURE" ] && set -- "$@" "broker-insecure=$MQTT_BROKER_INSECURE"
+[ -n "$LOG_LEVEL" ]            && set -- "$@" "log-level=$LOG_LEVEL"
+
+if [ "$#" -gt 0 ]; then
+    snapctl set --view :connect-agent-mqtt-admin "$@"
+fi

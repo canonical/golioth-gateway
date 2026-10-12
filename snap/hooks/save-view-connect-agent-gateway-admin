@@ -1,0 +1,96 @@
+#!/bin/sh
+# save-view-connect-agent-gateway-admin — invoked by snapd whenever a write is made
+# through the connect-agent/gateway-admin confdb view (e.g. `snap set`).
+#
+# It reads the incoming view values from snapctl and updates $SNAP_DATA/.gateway.env
+# (the single source of truth), managing the gateway service lifecycle.
+set -e
+umask 077
+
+GATEWAY_ENVFILE="$SNAP_DATA/.gateway.env"
+
+update_var() {
+    file="$1"
+    key="$2"
+    val="$3"
+
+    if [ -z "$val" ]; then
+        if [ -f "$file" ]; then
+            grep -v "^${key}=" "$file" > "${file}.tmp.$$" || true
+            mv "${file}.tmp.$$" "$file"
+        fi
+        return 0
+    fi
+
+    # Reject multiline inputs to prevent orphaned continuation lines and shell injection
+    if [ "$(printf '%s' "$val" | tr -d '\015\012')" != "$val" ]; then
+        echo "ERROR: configuration value for $key cannot contain newlines" >&2
+        exit 1
+    fi
+
+    escaped=$(printf '%s' "$val" | sed "s/'/'\\\\''/g")
+    if [ -f "$file" ] && grep -q "^${key}=" "$file"; then
+        tmpfile="${file}.tmp.$$"
+        CONNECT_AGENT_ENV_VALUE="$escaped" awk -v k="$key" '
+            BEGIN { FS="="; v=ENVIRON["CONNECT_AGENT_ENV_VALUE"] }
+            $1 == k { print k "=\x27" v "\x27"; found=1; next }
+            { print }
+            END { if (!found) print k "=\x27" v "\x27" }
+        ' "$file" > "$tmpfile"
+        mv "$tmpfile" "$file"
+    else
+        printf "%s='%s'\n" "$key" "$escaped" >> "$file"
+    fi
+}
+
+changed=0
+
+set_view_var() {
+    view="$1"
+    field="$2"
+    env_key="$3"
+    file="$4"
+
+    new_val=$(snapctl get --view "$view" -t "$field" 2>/dev/null || true)
+    prev_val=$(snapctl get --view "$view" --previous -t "$field" 2>/dev/null || true)
+
+    # If the value did not change in this transaction, leave existing config untouched
+    [ "$new_val" = "$prev_val" ] && return 0
+
+    val=$(snapctl get --view "$view" "$field" 2>/dev/null || true)
+    update_var "$file" "$env_key" "$val"
+    changed=1
+}
+
+VIEW=":connect-agent-gateway-admin"
+set_view_var "$VIEW" server-address          "GATEWAY_SERVER_ADDRESS"          "$GATEWAY_ENVFILE"
+set_view_var "$VIEW" insecure-tls            "GATEWAY_INSECURE_TLS"            "$GATEWAY_ENVFILE"
+set_view_var "$VIEW" server-cert-path        "GATEWAY_SERVER_CERT_PATH"        "$GATEWAY_ENVFILE"
+set_view_var "$VIEW" server-uplink-path      "GATEWAY_SERVER_UPLINK_PATH"      "$GATEWAY_ENVFILE"
+set_view_var "$VIEW" server-device-cert-path "GATEWAY_SERVER_DEVICE_CERT_PATH" "$GATEWAY_ENVFILE"
+set_view_var "$VIEW" cert-cache-ttl-seconds  "GATEWAY_CERT_CACHE_TTL_SECONDS"  "$GATEWAY_ENVFILE"
+set_view_var "$VIEW" ble-target-macs         "GATEWAY_BLE_TARGET_MACS"         "$GATEWAY_ENVFILE"
+set_view_var "$VIEW" crt-pem-b64             "GATEWAY_CRT_PEM_B64"             "$GATEWAY_ENVFILE"
+set_view_var "$VIEW" key-pem-b64             "GATEWAY_KEY_PEM_B64"             "$GATEWAY_ENVFILE"
+
+if [ -f "$GATEWAY_ENVFILE" ]; then
+    chmod 600 "$GATEWAY_ENVFILE"
+fi
+
+# If nothing changed, do not manipulate service states
+if [ "$changed" -eq 0 ]; then
+    exit 0
+fi
+
+# Determine if server address is configured in updated env file
+effective_server_address=""
+if [ -f "$GATEWAY_ENVFILE" ]; then
+    effective_server_address=$(grep "^GATEWAY_SERVER_ADDRESS=" "$GATEWAY_ENVFILE" | cut -d= -f2- | tr -d "'\"")
+fi
+
+if [ -n "$effective_server_address" ]; then
+    snapctl start --enable "${SNAP_INSTANCE_NAME}.gateway"
+    snapctl restart "${SNAP_INSTANCE_NAME}.gateway"
+else
+    snapctl stop --disable "${SNAP_INSTANCE_NAME}.gateway" 2>/dev/null || true
+fi

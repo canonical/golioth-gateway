@@ -46,7 +46,7 @@ sudo snap run http-test.curl -sS -X POST \
 ```
 
 A `200` with a JSON echo of the request means the full HTTP→MQTT→connector path
-is working. See [E2E_TESTING.md](../../E2E_TESTING.md) for the end-to-end setup.
+is working.
 
 ## Remove
 

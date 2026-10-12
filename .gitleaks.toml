@@ -2,6 +2,10 @@
 useDefault = true
 
 [[allowlists]]
-description = "Ignore generic-api-key false positives in Go test files"
+description = "Ignore generic-api-key false positives in ConfDB assertions, justfile, and Go test files"
 targetRules = ["generic-api-key"]
-paths = ['''(?i)_test\.go$''']
+paths = [
+  '''(?i)_test\.go$''',
+  '''(?i)\.assert$''',
+  '''(?i)justfile$''',
+]

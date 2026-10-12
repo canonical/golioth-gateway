@@ -29,6 +29,7 @@ apps:
       - snapd-control
       - system-observe
       - var-lib-snapd-state-json
+      - connect-agent-mqtt-admin
 
   gateway:
     command: bin/gateway-wrapper
@@ -37,12 +38,23 @@ apps:
     plugs:
       - network
       - bluez
+      - connect-agent-gateway-admin
 
 plugs:
   var-lib-snapd-state-json:
     interface: system-files
     read:
       - /var/lib/snapd/state.json
+  connect-agent-mqtt-admin:
+    interface: confdb
+    account: grfdXIiz3T5sFqCHdhL7a3hX6Fi9ANrF
+    view: connect-agent/mqtt-admin
+    role: custodian
+  connect-agent-gateway-admin:
+    interface: confdb
+    account: grfdXIiz3T5sFqCHdhL7a3hX6Fi9ANrF
+    view: connect-agent/gateway-admin
+    role: custodian
 
 slots:
   mqtt-socket:

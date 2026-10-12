@@ -1,0 +1,30 @@
+#!/bin/sh
+# load-view-connect-agent-gateway-admin — invoked by snapd whenever a read is made
+# through the connect-agent/gateway-admin confdb view (e.g. `snap get`).
+#
+# It reads current values from $SNAP_DATA/.gateway.env (the single source of truth)
+# and loads them into snapd's view via `snapctl set --view`.
+set -e
+
+GATEWAY_ENVFILE="$SNAP_DATA/.gateway.env"
+[ -f "$GATEWAY_ENVFILE" ] || exit 0
+
+set -a
+# shellcheck disable=SC1090
+. "$GATEWAY_ENVFILE"
+set +a
+
+set --
+[ -n "$GATEWAY_SERVER_ADDRESS" ]          && set -- "$@" "server-address=$GATEWAY_SERVER_ADDRESS"
+[ -n "$GATEWAY_INSECURE_TLS" ]            && set -- "$@" "insecure-tls=$GATEWAY_INSECURE_TLS"
+[ -n "$GATEWAY_SERVER_CERT_PATH" ]        && set -- "$@" "server-cert-path=$GATEWAY_SERVER_CERT_PATH"
+[ -n "$GATEWAY_SERVER_UPLINK_PATH" ]      && set -- "$@" "server-uplink-path=$GATEWAY_SERVER_UPLINK_PATH"
+[ -n "$GATEWAY_SERVER_DEVICE_CERT_PATH" ] && set -- "$@" "server-device-cert-path=$GATEWAY_SERVER_DEVICE_CERT_PATH"
+[ -n "$GATEWAY_CERT_CACHE_TTL_SECONDS" ]  && set -- "$@" "cert-cache-ttl-seconds=$GATEWAY_CERT_CACHE_TTL_SECONDS"
+[ -n "$GATEWAY_BLE_TARGET_MACS" ]         && set -- "$@" "ble-target-macs=$GATEWAY_BLE_TARGET_MACS"
+[ -n "$GATEWAY_CRT_PEM_B64" ]             && set -- "$@" "crt-pem-b64=$GATEWAY_CRT_PEM_B64"
+[ -n "$GATEWAY_KEY_PEM_B64" ]             && set -- "$@" "key-pem-b64=$GATEWAY_KEY_PEM_B64"
+
+if [ "$#" -gt 0 ]; then
+    snapctl set --view :connect-agent-gateway-admin "$@"
+fi
