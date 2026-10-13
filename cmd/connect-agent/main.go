@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"github.com/canonical/connect-agent/internal/config"
 	"github.com/canonical/connect-agent/internal/hooks"
@@ -19,6 +20,10 @@ import (
 	"github.com/canonical/connect-agent/internal/server"
 	"github.com/canonical/connect-agent/internal/tmsclient"
 )
+
+// shutdownSignals are the signals that trigger a graceful shutdown. snapd
+// stops daemons with SIGTERM, so it must be trapped alongside SIGINT.
+var shutdownSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM}
 
 func main() {
 	ctx := context.Background()
@@ -29,7 +34,7 @@ func main() {
 }
 
 func run(ctx context.Context, w io.Writer) error {
-	ctx, cancel := signal.NotifyContext(ctx, os.Interrupt)
+	ctx, cancel := signal.NotifyContext(ctx, shutdownSignals...)
 	defer cancel()
 
 	logger := logging.New(w)
