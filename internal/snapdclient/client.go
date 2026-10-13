@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 )
@@ -67,9 +68,13 @@ type snapdResponse struct {
 }
 
 // doGet performs a GET request against snapd and returns the raw Result field.
-func (c *Client) doGet(path string) (json.RawMessage, error) {
+func (c *Client) doGet(ctx context.Context, path string) (json.RawMessage, error) {
 	// The host is ignored for Unix sockets; we use "localhost" by convention.
-	resp, err := c.httpClient.Get("http://localhost" + path)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost"+path, http.NoBody)
+	if err != nil {
+		return nil, fmt.Errorf("cannot create snapd request %s: %w", path, err)
+	}
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("snapd request %s: %w", path, err)
 	}
@@ -104,48 +109,23 @@ type SnapPublisher struct {
 	Username string `json:"username"`
 }
 
-// findInstalledSnap looks up a locally installed snap by name.
-func (c *Client) findInstalledSnap(name string) (*SnapInfo, error) {
-	raw, err := c.doGet("/v2/snaps/" + name)
+// FindSnap looks up a locally installed snap by name via /v2/snaps/<name>.
+// The name is expected to come from the cgroup of a running process, so the
+// snap must be installed locally.
+func (c *Client) FindSnap(ctx context.Context, name string) (*SnapInfo, error) {
+	if name == "" {
+		return nil, fmt.Errorf("cannot look up snap: empty name")
+	}
+	raw, err := c.doGet(ctx, "/v2/snaps/"+url.PathEscape(name))
 	if err != nil {
 		return nil, err
 	}
 	var info SnapInfo
 	if err := json.Unmarshal(raw, &info); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to decode snap info for %q: %w", name, err)
 	}
-	if info.Name == "" {
-		return nil, fmt.Errorf("empty snap name in response for %q", name)
+	if info.Name != name {
+		return nil, fmt.Errorf("snapd returned snap %q for lookup of %q", info.Name, name)
 	}
 	return &info, nil
-}
-
-// findStoreSnap searches the snap store for a snap by name.
-func (c *Client) findStoreSnap(name string) (*SnapInfo, error) {
-	raw, err := c.doGet("/v2/find?name=" + name)
-	if err != nil {
-		return nil, fmt.Errorf("snap %q not found locally or in store: %w", name, err)
-	}
-
-	var results []SnapInfo
-	if err := json.Unmarshal(raw, &results); err != nil {
-		return nil, fmt.Errorf("decoding snap find results: %w", err)
-	}
-
-	if len(results) == 0 {
-		return nil, fmt.Errorf("snap %q not found", name)
-	}
-
-	return &results[0], nil
-}
-
-// FindSnap looks up a snap by name. It first queries the local snapd daemon
-// for installed snap info (/v2/snaps/<name>), falling back to the store
-// search (/v2/find?name=<name>) when the snap is not installed locally.
-func (c *Client) FindSnap(name string) (*SnapInfo, error) {
-	info, err := c.findInstalledSnap(name)
-	if err == nil {
-		return info, nil
-	}
-	return c.findStoreSnap(name)
 }

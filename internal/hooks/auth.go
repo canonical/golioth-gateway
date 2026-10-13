@@ -44,7 +44,7 @@ func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 
 	publisher := id.Name
 	if id.IsSnap {
-		info, err := h.snapd.FindSnap(id.Name)
+		info, err := h.snapd.FindSnap(h.ctx, id.Name)
 		if err != nil {
 			h.Log.Error("could not verify snap", "snap", id.Name, "error", err)
 			return false

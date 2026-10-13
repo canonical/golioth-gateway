@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"math"
 	"net"
@@ -24,7 +25,7 @@ type snapIdentifier struct {
 	// owner resolves a PID to a caller identity (snap or system service).
 	owner func(pid int32) (peercred.Identity, error)
 	// findSnap resolves a snap name to its store info.
-	findSnap func(name string) (*snapdclient.SnapInfo, error)
+	findSnap func(ctx context.Context, name string) (*snapdclient.SnapInfo, error)
 }
 
 // newSnapIdentifier returns a snapIdentifier wired to the real netstat, cgroup,
@@ -40,7 +41,7 @@ func newSnapIdentifier() *snapIdentifier {
 // identify returns the store publisher of the snap that owns the connection
 // whose client-side address is remoteAddr (as reported by http.Request.RemoteAddr).
 // It fails closed: any inability to attribute the connection to a snap is an error.
-func (s *snapIdentifier) identify(remoteAddr string) (string, error) {
+func (s *snapIdentifier) identify(ctx context.Context, remoteAddr string) (string, error) {
 	pid, _, err := s.connOwner(remoteAddr)
 	if err != nil {
 		return "", fmt.Errorf("could not resolve PID for %s: %w", remoteAddr, err)
@@ -57,7 +58,7 @@ func (s *snapIdentifier) identify(remoteAddr string) (string, error) {
 		return id.Name, nil
 	}
 
-	info, err := s.findSnap(id.Name)
+	info, err := s.findSnap(ctx, id.Name)
 	if err != nil {
 		return "", fmt.Errorf("could not verify snap %q: %w", id.Name, err)
 	}

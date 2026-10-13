@@ -1,11 +1,15 @@
 package snapdclient
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -36,19 +40,6 @@ func snapd404() roundTripFunc {
 		w.WriteHeader(http.StatusNotFound)
 		w.WriteString(`{"type":"error","status-code":404,"status":"Not Found","result":null}`) //nolint:errcheck
 		return w.Result(), nil
-	}
-}
-
-// sequentialTransport returns a RoundTripper that cycles through the given
-// handlers in order. Calls beyond the last handler reuse the last one.
-func sequentialTransport(handlers ...roundTripFunc) roundTripFunc {
-	i := 0
-	return func(r *http.Request) (*http.Response, error) {
-		h := handlers[i]
-		if i < len(handlers)-1 {
-			i++
-		}
-		return h(r)
 	}
 }
 
@@ -100,7 +91,7 @@ func TestDoGet(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := tt.client.doGet("/v2/snaps/x")
+			_, err := tt.client.doGet(context.Background(), "/v2/snaps/x")
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr = %v", err, tt.wantErr)
 			}
@@ -110,58 +101,78 @@ func TestDoGet(t *testing.T) {
 
 // --- FindSnap ---
 
-func TestFindSnap(t *testing.T) {
-	t.Run("local found", func(t *testing.T) {
-		c := newTestClient(snapdEnvelope(t, http.StatusOK,
-			SnapInfo{Name: "mysnap", Publisher: SnapPublisher{Username: "pub"}}))
-		got, err := c.FindSnap("mysnap")
-		if err != nil || got.Name != "mysnap" {
-			t.Fatalf("got %+v, err %v", got, err)
-		}
+func TestFindSnap_LocalFound_Success(t *testing.T) {
+	var gotPath string
+	c := newTestClient(func(r *http.Request) (*http.Response, error) {
+		gotPath = r.URL.Path
+		return snapdEnvelope(t, http.StatusOK,
+			SnapInfo{Name: "mysnap", Publisher: SnapPublisher{Username: "pub"}})(r)
 	})
 
-	t.Run("fallback to store", func(t *testing.T) {
-		store := []SnapInfo{{Name: "store-snap", Publisher: SnapPublisher{Username: "sp"}}}
-		storeBody, _ := json.Marshal(store)
-		c := newTestClient(sequentialTransport(
-			snapd404(),
-			func(_ *http.Request) (*http.Response, error) {
-				w := httptest.NewRecorder()
-				w.WriteHeader(http.StatusOK)
-				_, _ = fmt.Fprintf(w, `{"type":"sync","status-code":200,"status":"OK","result":%s}`, storeBody)
-				return w.Result(), nil
-			},
-		))
-		got, err := c.FindSnap("store-snap")
-		if err != nil || got.Name != "store-snap" {
-			t.Fatalf("got %+v, err %v", got, err)
-		}
-	})
+	got, err := c.FindSnap(context.Background(), "mysnap")
+	require.NoError(t, err)
+	assert.Equal(t, "mysnap", got.Name)
+	assert.Equal(t, "pub", got.Publisher.Username)
+	assert.Equal(t, "/v2/snaps/mysnap", gotPath)
+}
 
-	notFoundTests := []struct {
+func TestFindSnap_LocalLookupFails_NoStoreFallback(t *testing.T) {
+	failures := []struct {
 		name string
 		fn   roundTripFunc
 	}{
-		{"not found anywhere", snapd404()},
-		{"store returns empty list", sequentialTransport(
-			snapd404(),
-			snapdEnvelope(t, http.StatusOK, []SnapInfo{}),
-		)},
-		{"local bad JSON", sequentialTransport(
-			snapdEnvelope(t, http.StatusOK, "not-an-object"),
-			snapd404(),
-		)},
-		{"store bad JSON results", sequentialTransport(
-			snapd404(),
-			snapdEnvelope(t, http.StatusOK, "not-an-array"),
-		)},
+		{name: "not found", fn: snapd404()},
+		{name: "network error", fn: func(_ *http.Request) (*http.Response, error) {
+			return nil, fmt.Errorf("connection refused")
+		}},
+		{name: "bad JSON", fn: snapdEnvelope(t, http.StatusOK, "not-an-object")},
+		{name: "empty name in response", fn: snapdEnvelope(t, http.StatusOK, SnapInfo{})},
+		{name: "mismatched name in response", fn: snapdEnvelope(t, http.StatusOK, SnapInfo{Name: "other"})},
 	}
-	for _, tt := range notFoundTests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := newTestClient(tt.fn)
-			if _, err := c.FindSnap("ghost"); err == nil {
-				t.Fatal("expected error")
-			}
+	for _, tc := range failures {
+		t.Run(tc.name, func(t *testing.T) {
+			var paths []string
+			c := newTestClient(func(r *http.Request) (*http.Response, error) {
+				paths = append(paths, r.URL.RequestURI())
+				return tc.fn(r)
+			})
+
+			_, err := c.FindSnap(context.Background(), "ghost")
+			require.Error(t, err)
+			assert.Equal(t, []string{"/v2/snaps/ghost"}, paths, "must not fall back to a store search")
 		})
 	}
+}
+
+func TestFindSnap_EscapesName(t *testing.T) {
+	var gotURI string
+	c := newTestClient(func(r *http.Request) (*http.Response, error) {
+		gotURI = r.URL.EscapedPath()
+		return snapd404()(r)
+	})
+
+	_, err := c.FindSnap(context.Background(), "../find?name=x")
+	require.Error(t, err)
+	assert.Equal(t, "/v2/snaps/..%2Ffind%3Fname=x", gotURI)
+}
+
+func TestFindSnap_EmptyName_Error(t *testing.T) {
+	c := newTestClient(func(_ *http.Request) (*http.Response, error) {
+		t.Fatal("unexpected snapd request")
+		return nil, nil
+	})
+
+	_, err := c.FindSnap(context.Background(), "")
+	require.Error(t, err)
+}
+
+func TestFindSnap_ContextPropagated(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	c := newTestClient(func(r *http.Request) (*http.Response, error) {
+		return nil, r.Context().Err()
+	})
+
+	_, err := c.FindSnap(ctx, "mysnap")
+	require.ErrorIs(t, err, context.Canceled)
 }

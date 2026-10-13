@@ -108,7 +108,7 @@ func (s *Server) Close() error {
 
 // handle bridges a single HTTP request to MQTT and writes the proxied response.
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
-	publisher, err := s.identifier.identify(r.RemoteAddr)
+	publisher, err := s.identifier.identify(r.Context(), r.RemoteAddr)
 	if err != nil {
 		s.log.Warn("rejecting HTTP request: could not identify caller",
 			"remote_addr", r.RemoteAddr, "error", err)
