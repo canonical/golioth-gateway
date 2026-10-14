@@ -1,7 +1,7 @@
 package hooks
 
 import (
-	"cmp"
+	"errors"
 	"fmt"
 
 	mochi "github.com/mochi-mqtt/server/v2"
@@ -10,23 +10,11 @@ import (
 	"github.com/canonical/connect-agent/internal/peercred"
 )
 
-// localPublisher is the reserved publisher segment assigned to every sideloaded
-// (--dangerous/devmode) snap, which has no store publisher. Collapsing all such
-// snaps into a single reserved namespace makes store-publisher impersonation
-// structurally impossible: a sideloaded snap can never land on a real
-// publisher's segment, regardless of its snap name. The trade-off is that
-// sideloaded snaps are not isolated from one another; this is acceptable as
-// they are developer-controlled snaps installed outside store publisher
-// governance. The name is reserved in both directions: a confined snap whose
-// store publisher resolves to this value is rejected so the namespace cannot
-// be claimed from the store side either.
-const localPublisher = "local"
-
 // OnConnectAuthenticate identifies the connecting snap using kernel-verified
 // peer credentials from the Unix domain socket. The peer PID is resolved to a
 // snap name via its cgroup, then verified against the snapd API to determine
 // the store publisher. Sideloaded snaps with no store publisher are assigned
-// the reserved localPublisher namespace; a store snap that resolves to that
+// the reserved peercred.LocalPublisher namespace; a store snap that resolves to that
 // reserved namespace is rejected.
 func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 	cred, err := peercred.FromConn(cl.Net.Conn)
@@ -42,25 +30,16 @@ func (h *Hook) OnConnectAuthenticate(cl *mochi.Client, pk packets.Packet) bool {
 		return false
 	}
 
-	publisher := id.Name
-	if id.IsSnap {
-		info, err := h.snapd.FindSnap(h.ctx, id.Name)
-		if err != nil {
-			h.Log.Error("could not verify snap", "snap", id.Name, "error", err)
-			return false
-		}
-
-		publisher = cmp.Or(info.Publisher.Username, info.Publisher.ID)
-		switch publisher {
-		case "":
-			// Sideloaded snaps (--dangerous/devmode) have no store publisher
-			publisher = localPublisher
-		case localPublisher:
-			// A confined snap must never claim the reserved local namespace.
-			h.Log.Warn("connection rejected: store publisher uses the reserved local namespace",
-				"snap", id.Name, "publisher", publisher, "pid", cred.PID, "uid", cred.UID)
-			return false
-		}
+	publisher, err := peercred.ResolvePublisher(h.ctx, id, h.snapd.FindSnap)
+	if errors.Is(err, peercred.ErrReservedPublisher) {
+		h.Log.Warn("connection rejected: store publisher uses the reserved local namespace",
+			"snap", id.Name, "pid", cred.PID, "uid", cred.UID)
+		return false
+	}
+	if err != nil {
+		h.Log.Error("connection rejected: failed to resolve publisher",
+			"name", id.Name, "pid", cred.PID, "error", err)
+		return false
 	}
 
 	h.snapPublishersMu.Lock()

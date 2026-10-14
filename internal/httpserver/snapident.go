@@ -1,7 +1,6 @@
 package httpserver
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -17,7 +16,8 @@ import (
 // snapIdentifier resolves the publisher of the snap that opened a local TCP
 // connection. It mirrors the MQTT path's identity model: a connection is
 // mapped to a PID, the PID to a caller identity (snap or allow-listed system
-// service via its cgroup), and a snap identity to a store publisher (via snapd).
+// service via its cgroup), and the identity to a publisher segment via
+// peercred.ResolvePublisher, the same resolver used by the MQTT auth hook.
 type snapIdentifier struct {
 	// connOwner maps a connection's remote address (the client's source
 	// host:port) to the owning process PID and its UID.
@@ -52,20 +52,11 @@ func (s *snapIdentifier) identify(ctx context.Context, remoteAddr string) (strin
 		return "", fmt.Errorf("could not identify owner of pid %d: %w", pid, err)
 	}
 
-	// System services are identified by their unit name; use it directly as
-	// the publisher segment.
-	if !id.IsSnap {
-		return id.Name, nil
-	}
-
-	info, err := s.findSnap(ctx, id.Name)
+	publisher, err := peercred.ResolvePublisher(ctx, id, s.findSnap)
 	if err != nil {
-		return "", fmt.Errorf("could not verify snap %q: %w", id.Name, err)
+		return "", fmt.Errorf("could not resolve publisher for pid %d: %w", pid, err)
 	}
-
-	// Sideloaded snaps have no publisher info; fall back to the snap name so
-	// that topic namespacing still works (matches the MQTT auth path).
-	return cmp.Or(info.Publisher.Username, info.Publisher.ID, id.Name), nil
+	return publisher, nil
 }
 
 // ownerForRemoteAddr finds the PID and UID owning the local TCP socket whose

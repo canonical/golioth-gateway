@@ -624,8 +624,8 @@ func TestOnConnectAuthenticate(t *testing.T) {
 			t.Fatal("expected true")
 		}
 		pub, _ := h.snapPublisher("client4")
-		if pub != localPublisher {
-			t.Fatalf("publisher = %q, want %q", pub, localPublisher)
+		if pub != peercred.LocalPublisher {
+			t.Fatalf("publisher = %q, want %q", pub, peercred.LocalPublisher)
 		}
 	})
 
@@ -635,7 +635,7 @@ func TestOnConnectAuthenticate(t *testing.T) {
 		// namespace must be rejected so it cannot be claimed from the store.
 		h.snapd = snapdclient.NewWithHTTPClient(&http.Client{
 			Transport: snapdEnvelope(http.StatusOK,
-				snapdclient.SnapInfo{Name: "go", Publisher: snapdclient.SnapPublisher{Username: localPublisher}}),
+				snapdclient.SnapInfo{Name: "go", Publisher: snapdclient.SnapPublisher{Username: peercred.LocalPublisher}}),
 		})
 		srv, _ := unixConnPair(t)
 		cl := &mochi.Client{ID: "client5"}
