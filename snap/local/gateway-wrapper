@@ -3,7 +3,7 @@
 # Sources the env file written by ConfDB save-view hooks so that settings
 # applied via ConfDB (`snap set <account-id>/connect-agent/gateway-admin ...`)
 # are visible to the process.
-ENVFILE="$SNAP_DATA/.gateway.env"
+ENVFILE="$SNAP_COMMON/.gateway.env"
 if [ -f "$ENVFILE" ]; then
     # Source the env file so every KEY=VALUE is exported to the process.
     # Sourcing (rather than `export $(... | xargs)`) preserves values that

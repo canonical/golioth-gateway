@@ -2,12 +2,12 @@
 # save-view-connect-agent-mqtt-admin — invoked by snapd whenever a write is made
 # through the connect-agent/mqtt-admin confdb view (e.g. `snap set`).
 #
-# It reads the incoming view values from snapctl and updates $SNAP_DATA/.env
+# It reads the incoming view values from snapctl and updates $SNAP_COMMON/.env
 # (the single source of truth), preserving unmentioned lines and comments.
 set -e
 umask 077
 
-ENVFILE="$SNAP_DATA/.env"
+ENVFILE="$SNAP_COMMON/.env"
 
 update_var() {
     file="$1"
@@ -45,6 +45,10 @@ update_var() {
 
 changed=0
 
+key_present() {
+    grep -q "^$2=" "$1" 2>/dev/null
+}
+
 set_view_var() {
     view="$1"
     field="$2"
@@ -54,8 +58,10 @@ set_view_var() {
     new_val=$(snapctl get --view "$view" -t "$field" 2>/dev/null || true)
     prev_val=$(snapctl get --view "$view" --previous -t "$field" 2>/dev/null || true)
 
-    # If the value did not change in this transaction, leave existing config untouched
-    [ "$new_val" = "$prev_val" ] && return 0
+    # Skip unchanged values, unless the databag has one the env file lacks (e.g. after a reinstall)
+    if [ "$new_val" = "$prev_val" ] && { [ -z "$new_val" ] || key_present "$file" "$env_key"; }; then
+        return 0
+    fi
 
     val=$(snapctl get --view "$view" "$field" 2>/dev/null || true)
     update_var "$file" "$env_key" "$val"

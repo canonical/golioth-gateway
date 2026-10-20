@@ -2,11 +2,11 @@
 # load-view-connect-agent-mqtt-admin — invoked by snapd whenever a read is made
 # through the connect-agent/mqtt-admin confdb view (e.g. `snap get`).
 #
-# It reads current values from $SNAP_DATA/.env (the single source of truth)
+# It reads current values from $SNAP_COMMON/.env (the single source of truth)
 # and loads them into snapd's view via `snapctl set --view`.
 set -e
 
-ENVFILE="$SNAP_DATA/.env"
+ENVFILE="$SNAP_COMMON/.env"
 [ -f "$ENVFILE" ] || exit 0
 
 set -a

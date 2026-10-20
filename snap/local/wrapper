@@ -3,10 +3,12 @@
 # Sources the env file written by ConfDB save-view hooks so that settings
 # applied via ConfDB (`snap set <account-id>/connect-agent/mqtt-admin ...`)
 # are visible to the process.
-ENVFILE="$SNAP_DATA/.env"
+ENVFILE="$SNAP_COMMON/.env"
 if [ -f "$ENVFILE" ]; then
-    # Export each variable so child processes inherit them.
-    # shellcheck disable=SC2046
-    export $(grep -v '^#' "$ENVFILE" | xargs)
+    # Source the env file so every KEY=VALUE is exported to the process.
+    set -a
+    # shellcheck disable=SC1090
+    . "$ENVFILE"
+    set +a
 fi
 exec "$SNAP/bin/connect-agent"

@@ -2,11 +2,11 @@
 # load-view-connect-agent-gateway-admin — invoked by snapd whenever a read is made
 # through the connect-agent/gateway-admin confdb view (e.g. `snap get`).
 #
-# It reads current values from $SNAP_DATA/.gateway.env (the single source of truth)
+# It reads current values from $SNAP_COMMON/.gateway.env (the single source of truth)
 # and loads them into snapd's view via `snapctl set --view`.
 set -e
 
-GATEWAY_ENVFILE="$SNAP_DATA/.gateway.env"
+GATEWAY_ENVFILE="$SNAP_COMMON/.gateway.env"
 [ -f "$GATEWAY_ENVFILE" ] || exit 0
 
 set -a
