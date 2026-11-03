@@ -6,11 +6,11 @@ require (
 	github.com/caarlos0/env/v11 v11.4.1
 	github.com/cakturk/go-netstat v0.0.0-20200220111822-e5b49efee7a5
 	github.com/eclipse/paho.golang v0.23.0
-	github.com/fxamacker/cbor/v2 v2.9.6
-	github.com/godbus/dbus/v5 v5.2.2
+	github.com/fxamacker/cbor/v2 v2.10.0
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/mochi-mqtt/server/v2 v2.7.9
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/sys v0.48.0
+	golang.org/x/sys v0.49.0
 )
 
 require (
