@@ -101,7 +101,7 @@ func (s *outgoingSession) Close() error {
 }
 
 func (s *outgoingSession) do(ctx context.Context, method, path string, body []byte, readBody bool) ([]byte, error) {
-	url, err := neturl.JoinPath(s.transport.Address, path)
+	url, err := neturl.JoinPath(s.transport.Address, path) // #nosec G125 -- path is internal endpoint configuration
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: build url: %w", method, path, err)
 	}

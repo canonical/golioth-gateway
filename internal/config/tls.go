@@ -97,7 +97,7 @@ func ClientTLS(caFile string, insecure bool) (*tls.Config, error) {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 
 	if insecure {
-		cfg.InsecureSkipVerify = true //nolint:gosec // user-requested for staging
+		cfg.InsecureSkipVerify = true // #nosec G402 -- user-requested for development and staging
 		return cfg, nil
 	}
 

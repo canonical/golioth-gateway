@@ -124,7 +124,7 @@ func (s *CertSource) Init(ctx context.Context) error {
 }
 
 func (s *CertSource) fetch(ctx context.Context) ([]byte, error) {
-	url, err := neturl.JoinPath(s.address, s.path)
+	url, err := neturl.JoinPath(s.address, s.path) // #nosec G125 -- path is internal endpoint configuration
 	if err != nil {
 		return nil, fmt.Errorf("build url: %w", err)
 	}
