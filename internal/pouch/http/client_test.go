@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/canonical/connect-agent/internal/pouch"
-	pouchhttp "github.com/canonical/connect-agent/internal/pouch/http"
+	"github.com/canonical/golioth-gateway/internal/pouch"
+	pouchhttp "github.com/canonical/golioth-gateway/internal/pouch/http"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

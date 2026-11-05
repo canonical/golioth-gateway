@@ -7,7 +7,7 @@ package mock
 import (
 	"context"
 
-	"github.com/canonical/connect-agent/internal/pouch"
+	"github.com/canonical/golioth-gateway/internal/pouch"
 	mock "github.com/stretchr/testify/mock"
 )
 

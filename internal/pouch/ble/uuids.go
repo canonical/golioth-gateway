@@ -1,6 +1,6 @@
 package ble
 
-import "github.com/canonical/connect-agent/internal/bluez"
+import "github.com/canonical/golioth-gateway/internal/bluez"
 
 // Pouch GATT service and characteristic UUIDs.
 const (

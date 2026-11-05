@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/canonical/connect-agent/internal/pouch"
-	"github.com/canonical/connect-agent/internal/pouch/mock"
+	"github.com/canonical/golioth-gateway/internal/pouch"
+	"github.com/canonical/golioth-gateway/internal/pouch/mock"
 	"github.com/stretchr/testify/require"
 )
 

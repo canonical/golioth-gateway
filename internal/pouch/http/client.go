@@ -23,7 +23,7 @@ import (
 	neturl "net/url"
 	"time"
 
-	"github.com/canonical/connect-agent/internal/pouch"
+	"github.com/canonical/golioth-gateway/internal/pouch"
 )
 
 // maxResponseBytes caps HTTP response bodies to prevent unbounded

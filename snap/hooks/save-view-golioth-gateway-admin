@@ -1,6 +1,6 @@
 #!/bin/sh
-# save-view-connect-agent-gateway-admin — invoked by snapd whenever a write is made
-# through the connect-agent/gateway-admin confdb view (e.g. `snap set`).
+# save-view-golioth-gateway-admin — invoked by snapd whenever a write is made
+# through the golioth-gateway/gateway-admin confdb view (e.g. `snap set`).
 #
 # It reads the incoming view values from snapctl and updates $SNAP_COMMON/.gateway.env
 # (the single source of truth), managing the gateway service lifecycle.
@@ -31,8 +31,8 @@ update_var() {
     escaped=$(printf '%s' "$val" | sed "s/'/'\\\\''/g")
     if [ -f "$file" ] && grep -q "^${key}=" "$file"; then
         tmpfile="${file}.tmp.$$"
-        CONNECT_AGENT_ENV_VALUE="$escaped" awk -v k="$key" '
-            BEGIN { FS="="; v=ENVIRON["CONNECT_AGENT_ENV_VALUE"] }
+        GATEWAY_ENV_VALUE="$escaped" awk -v k="$key" '
+            BEGIN { FS="="; v=ENVIRON["GATEWAY_ENV_VALUE"] }
             $1 == k { print k "=\x27" v "\x27"; found=1; next }
             { print }
             END { if (!found) print k "=\x27" v "\x27" }
@@ -68,7 +68,7 @@ set_view_var() {
     changed=1
 }
 
-VIEW=":connect-agent-gateway-admin"
+VIEW=":golioth-gateway-admin"
 set_view_var "$VIEW" server-address          "GATEWAY_SERVER_ADDRESS"          "$GATEWAY_ENVFILE"
 set_view_var "$VIEW" insecure-tls            "GATEWAY_INSECURE_TLS"            "$GATEWAY_ENVFILE"
 set_view_var "$VIEW" server-cert-path        "GATEWAY_SERVER_CERT_PATH"        "$GATEWAY_ENVFILE"

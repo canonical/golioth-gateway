@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/canonical/connect-agent/internal/pouch"
+	"github.com/canonical/golioth-gateway/internal/pouch"
 )
 
 const (

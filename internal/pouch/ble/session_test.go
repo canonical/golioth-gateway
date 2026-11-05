@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/canonical/connect-agent/internal/bluez"
-	"github.com/canonical/connect-agent/internal/pouch"
+	"github.com/canonical/golioth-gateway/internal/bluez"
+	"github.com/canonical/golioth-gateway/internal/pouch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

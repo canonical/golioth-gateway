@@ -8,7 +8,7 @@ __pycache__/
 
 # Snapcraft and ConfDB signing artifacts
 *.assert
-!snap/connect-agent-confdb-schema.assert
+!snap/golioth-gateway-confdb-schema.assert
 snap/*-confdb-schema.json
 .craft/
 parts/

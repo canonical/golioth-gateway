@@ -1,0 +1,89 @@
+type: confdb-schema
+authority-id: grfdXIiz3T5sFqCHdhL7a3hX6Fi9ANrF
+revision: 1
+account-id: grfdXIiz3T5sFqCHdhL7a3hX6Fi9ANrF
+name: golioth-gateway
+timestamp: 2026-10-01T08:54:02Z
+views:
+  gateway-admin:
+    rules:
+      -
+        request: server-address
+        storage: v1.gateway.server-address
+      -
+        request: insecure-tls
+        storage: v1.gateway.insecure-tls
+      -
+        request: server-cert-path
+        storage: v1.gateway.server-cert-path
+      -
+        request: server-uplink-path
+        storage: v1.gateway.server-uplink-path
+      -
+        request: server-device-cert-path
+        storage: v1.gateway.server-device-cert-path
+      -
+        request: cert-cache-ttl-seconds
+        storage: v1.gateway.cert-cache-ttl-seconds
+      -
+        request: ble-target-macs
+        storage: v1.gateway.ble-target-macs
+      -
+        request: crt-pem-b64
+        storage: v1.gateway.crt-pem-b64
+      -
+        request: key-pem-b64
+        storage: v1.gateway.key-pem-b64
+
+{
+  "storage": {
+    "schema": {
+      "v1": {
+        "schema": {
+          "gateway": {
+            "schema": {
+              "ble-target-macs": {
+                "ephemeral": true,
+                "type": "string"
+              },
+              "cert-cache-ttl-seconds": {
+                "ephemeral": true,
+                "type": "int"
+              },
+              "crt-pem-b64": {
+                "ephemeral": true,
+                "type": "string",
+                "visibility": "secret"
+              },
+              "insecure-tls": {
+                "ephemeral": true,
+                "type": "bool"
+              },
+              "key-pem-b64": {
+                "ephemeral": true,
+                "type": "string",
+                "visibility": "secret"
+              },
+              "server-address": {
+                "ephemeral": true,
+                "type": "string"
+              },
+              "server-cert-path": {
+                "ephemeral": true,
+                "type": "string"
+              },
+              "server-device-cert-path": {
+                "ephemeral": true,
+                "type": "string"
+              },
+              "server-uplink-path": {
+                "ephemeral": true,
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

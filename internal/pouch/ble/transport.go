@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/canonical/connect-agent/internal/bluez"
-	"github.com/canonical/connect-agent/internal/pouch"
+	"github.com/canonical/golioth-gateway/internal/bluez"
+	"github.com/canonical/golioth-gateway/internal/pouch"
 )
 
 // BrokerTransport is a pouch.BrokerTransport over BLE/BlueZ. It scans for

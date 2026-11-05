@@ -1,6 +1,6 @@
 #!/bin/sh
-# load-view-connect-agent-gateway-admin — invoked by snapd whenever a read is made
-# through the connect-agent/gateway-admin confdb view (e.g. `snap get`).
+# load-view-golioth-gateway-admin — invoked by snapd whenever a read is made
+# through the golioth-gateway/gateway-admin confdb view (e.g. `snap get`).
 #
 # It reads current values from $SNAP_COMMON/.gateway.env (the single source of truth)
 # and loads them into snapd's view via `snapctl set --view`.
@@ -26,5 +26,5 @@ set --
 [ -n "$GATEWAY_KEY_PEM_B64" ]             && set -- "$@" "key-pem-b64=$GATEWAY_KEY_PEM_B64"
 
 if [ "$#" -gt 0 ]; then
-    snapctl set --view :connect-agent-gateway-admin "$@"
+    snapctl set --view :golioth-gateway-admin "$@"
 fi

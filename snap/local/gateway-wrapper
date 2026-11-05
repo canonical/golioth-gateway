@@ -1,7 +1,7 @@
 #!/bin/sh
 # Wrapper for the gateway binary.
 # Sources the env file written by ConfDB save-view hooks so that settings
-# applied via ConfDB (`snap set <account-id>/connect-agent/gateway-admin ...`)
+# applied via ConfDB (`snap set <account-id>/golioth-gateway/gateway-admin ...`)
 # are visible to the process.
 ENVFILE="$SNAP_COMMON/.gateway.env"
 if [ -f "$ENVFILE" ]; then

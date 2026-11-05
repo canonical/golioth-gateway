@@ -3,7 +3,7 @@ package ble
 import (
 	"context"
 
-	"github.com/canonical/connect-agent/internal/bluez"
+	"github.com/canonical/golioth-gateway/internal/bluez"
 )
 
 // This file is the BlueZ seam: the behavioral interfaces the session and

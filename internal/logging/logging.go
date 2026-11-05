@@ -1,5 +1,5 @@
 // Package logging provides a pre-configured structured JSON logger for
-// connect-agent. Timestamps are formatted as RFC 3339.
+// golioth-gateway. Timestamps are formatted as RFC 3339.
 package logging
 
 import (

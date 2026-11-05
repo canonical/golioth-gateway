@@ -1,14 +1,12 @@
-name: connect-agent
-version: '0.6.6'
-summary: Telemetry agent for Ubuntu devices
+name: golioth-gateway
+version: '0.1.0'
+summary: BLE gateway forwarding Pouch devices to Golioth
 description: |
-  connect-agent bridges local MQTT traffic from snaps
-  to a remote Canonical Telemetry broker. It authenticates using the device
-  session macaroon from snapd's state.json file.
+  golioth-gateway acts as a BLE central: it scans for Zephyr MCUs advertising
+  the Pouch GATT service, performs Pouch pairing and certificate exchange, and
+  forwards device payloads upstream to a Pouch-compatible HTTP server (Golioth).
 
-  Connecting snaps must use the Unix domain socket to publish MQTT messages.
-  connect-agent identifies each snap via kernel-verified peer credentials
-  (SO_PEERCRED) and resolves its publisher identity from the snap store.
+  Requires system BlueZ 5.65+.
 
 grade: devel
 confinement: strict
@@ -19,18 +17,6 @@ platforms:
   arm64:
 
 apps:
-  connect-agent:
-    command: bin/wrapper
-    daemon: simple
-    plugs:
-      - network
-      - network-bind
-      - network-observe
-      - snapd-control
-      - system-observe
-      - var-lib-snapd-state-json
-      - connect-agent-mqtt-admin
-
   gateway:
     command: bin/gateway-wrapper
     daemon: simple
@@ -38,33 +24,17 @@ apps:
     plugs:
       - network
       - bluez
-      - connect-agent-gateway-admin
+      - golioth-gateway-admin
 
 plugs:
-  var-lib-snapd-state-json:
-    interface: system-files
-    read:
-      - /var/lib/snapd/state.json
-  connect-agent-mqtt-admin:
+  golioth-gateway-admin:
     interface: confdb
     account: grfdXIiz3T5sFqCHdhL7a3hX6Fi9ANrF
-    view: connect-agent/mqtt-admin
+    view: golioth-gateway/gateway-admin
     role: custodian
-  connect-agent-gateway-admin:
-    interface: confdb
-    account: grfdXIiz3T5sFqCHdhL7a3hX6Fi9ANrF
-    view: connect-agent/gateway-admin
-    role: custodian
-
-slots:
-  mqtt-socket:
-    interface: content
-    content: mqtt-socket
-    write:
-      - $SNAP_DATA/mqtt-socket
 
 parts:
-  connect-agent:
+  golioth-gateway:
     plugin: go
     source: .
     build-snaps:
@@ -75,12 +45,10 @@ parts:
     override-build: |
       # Use `go build` (not the plugin's `go install`) because Go refuses to
       # `install` cross-compiled binaries when GOBIN is set.
-      go build -o "${CRAFT_PART_INSTALL}/bin/connect-agent" ./cmd/connect-agent/
       go build -o "${CRAFT_PART_INSTALL}/bin/gateway" ./cmd/gateway/
 
   wrappers:
     plugin: dump
     source: snap/local
     organize:
-      wrapper: bin/wrapper
       gateway-wrapper: bin/gateway-wrapper

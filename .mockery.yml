@@ -3,6 +3,6 @@ dir: '{{.InterfaceDir}}/mock'
 pkgname: mock
 filename: '{{.InterfaceName | snakecase}}.go'
 packages:
-  github.com/canonical/connect-agent/internal/pouch:
+  github.com/canonical/golioth-gateway/internal/pouch:
     config:
       all: true

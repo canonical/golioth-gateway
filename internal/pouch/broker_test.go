@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/canonical/connect-agent/internal/pouch"
-	"github.com/canonical/connect-agent/internal/pouch/mock"
+	"github.com/canonical/golioth-gateway/internal/pouch"
+	"github.com/canonical/golioth-gateway/internal/pouch/mock"
 	tmock "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )

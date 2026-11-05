@@ -18,12 +18,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/canonical/connect-agent/internal/bluez"
-	"github.com/canonical/connect-agent/internal/config"
-	"github.com/canonical/connect-agent/internal/logging"
-	"github.com/canonical/connect-agent/internal/pouch"
-	pouchble "github.com/canonical/connect-agent/internal/pouch/ble"
-	pouchhttp "github.com/canonical/connect-agent/internal/pouch/http"
+	"github.com/canonical/golioth-gateway/internal/bluez"
+	"github.com/canonical/golioth-gateway/internal/config"
+	"github.com/canonical/golioth-gateway/internal/logging"
+	"github.com/canonical/golioth-gateway/internal/pouch"
+	pouchble "github.com/canonical/golioth-gateway/internal/pouch/ble"
+	pouchhttp "github.com/canonical/golioth-gateway/internal/pouch/http"
 )
 
 func main() {

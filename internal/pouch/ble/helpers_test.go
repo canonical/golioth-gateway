@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/canonical/connect-agent/internal/bluez"
+	"github.com/canonical/golioth-gateway/internal/bluez"
 )
 
 // testCert is a generated certificate in both encodings plus its serial bytes.
@@ -154,7 +154,7 @@ type fakeConn struct {
 func newFakeConn() *fakeConn {
 	return &fakeConn{addr: "AA:BB:CC:DD:EE:FF", done: make(chan struct{})}
 }
-func (c *fakeConn) Address() string      { return c.addr }
+func (c *fakeConn) Address() string       { return c.addr }
 func (c *fakeConn) Done() <-chan struct{} { return c.done }
 func (c *fakeConn) Disconnect(ctx context.Context) error {
 	c.disconnects.Add(1)
