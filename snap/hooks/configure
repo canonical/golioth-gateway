@@ -1,0 +1,5 @@
+#!/bin/sh
+# configure — invoked by snapd on `snap set golioth-gateway <key>=<value>`.
+# Applies snap options using the same keys, env file and service handling as
+# the ConfDB save-view hook.
+GATEWAY_FROM_OPTIONS=1 exec "$SNAP/meta/hooks/save-view-golioth-gateway-admin"

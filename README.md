@@ -51,6 +51,19 @@ sudo snap set <publisher-account-id>/golioth-gateway/gateway-admin \
 sudo snap get <publisher-account-id>/golioth-gateway/gateway-admin
 ```
 
+### Snap options
+
+The same keys can also be set as regular snap options; they update the same
+gateway configuration as ConfDB, and the most recent write wins:
+
+```bash
+sudo snap set golioth-gateway server-address=https://pouch.example.com insecure-tls=false
+sudo snap get golioth-gateway
+```
+
+`snap get golioth-gateway` shows only values set as snap options. Unsetting an
+option doesn't clear the value; set it through ConfDB to change or clear it.
+
 ### Configuration keys
 
 | Env variable                      | ConfDB field (`gateway-admin`) | Description                                          |
