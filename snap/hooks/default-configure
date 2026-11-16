@@ -1,0 +1,17 @@
+#!/bin/sh
+# default-configure — invoked by snapd once on initial install, before the
+# configure hook. Seeds default snap options; the configure hook then writes
+# them to the env file. Options already set (e.g. by gadget defaults) are kept.
+set -e
+
+set_default() {
+    if [ -z "$(snapctl get "$1" 2>/dev/null || true)" ]; then
+        snapctl set "$1=$2"
+    fi
+}
+
+set_default server-address          "https://gw.golioth.io"
+set_default server-cert-path        ".g/server-cert"
+set_default server-uplink-path      ".g/pouch"
+set_default server-device-cert-path ".g/device-cert"
+set_default insecure-tls            "false"
