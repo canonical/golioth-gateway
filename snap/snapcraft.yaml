@@ -1,14 +1,14 @@
 name: golioth-gateway
-version: '0.1.0'
+version: '1.0.0'
 summary: BLE gateway forwarding Pouch devices to Golioth
 description: |
   golioth-gateway acts as a BLE central: it scans for Zephyr MCUs advertising
   the Pouch GATT service, performs Pouch pairing and certificate exchange, and
   forwards device payloads upstream to a Pouch-compatible HTTP server (Golioth).
 
-  Requires system BlueZ 5.65+.
+license: Apache-2.0
 
-grade: devel
+grade: stable
 confinement: strict
 base: core24
 
