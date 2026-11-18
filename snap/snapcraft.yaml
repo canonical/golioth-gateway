@@ -1,5 +1,5 @@
 name: golioth-gateway
-version: '1.0.0'
+version: '1.3.0'
 summary: BLE gateway forwarding Pouch devices to Golioth
 description: |
   golioth-gateway acts as a BLE central: it scans for Zephyr MCUs advertising
