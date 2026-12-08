@@ -1,0 +1,55 @@
+name: Trivy Filesystem Scan
+description: >-
+  Scan the checked-out repository with Trivy for CRITICAL and HIGH
+  vulnerabilities, publish the findings to the job summary and fail if any
+  are found. CVEs listed in excluded-cves.txt, and for Go repositories those
+  govulncheck proves unreachable, are ignored. The caller must check out the
+  repository first.
+
+runs:
+  using: composite
+  steps:
+    - name: Compute CVE exclusions
+      id: exclusions
+      uses: $/.github/actions/govulncheck-exclusions
+
+    - name: Run Trivy
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        scan-type: fs
+        scan-ref: .
+        severity: CRITICAL,HIGH
+        trivyignores: ${{ steps.exclusions.outputs.path }}
+        format: json
+        output: trivy.json
+        exit-code: 0
+
+    - name: Render Trivy findings table
+      shell: bash
+      run: |
+        jq -r '
+          def esc: (. // "-") | tostring | gsub("\\|"; "\\|");
+          def row: "| " + (map(esc) | join(" | ")) + " |";
+          (["Severity","VulnerabilityID","Package","Installed","Fixed","Title"] | row),
+          (["---","---","---","---","---","---"] | row),
+          (.Results[]? | .Vulnerabilities[]? | [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "-"), .Title] | row)
+        ' trivy.json > trivy-table.md
+
+    - name: Publish Trivy output to summary
+      shell: bash
+      run: |
+        {
+          echo "### Trivy findings"
+          cat trivy-table.md
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Fail on findings
+      shell: bash
+      run: |
+        count=$(jq '[.Results[]?.Vulnerabilities[]?] | length' trivy.json)
+        if [[ "$count" -gt 0 ]]; then
+          echo "Trivy found $count vulnerabilities:"
+          cat trivy-table.md
+          exit 1
+        fi
+        echo "No vulnerabilities found."
