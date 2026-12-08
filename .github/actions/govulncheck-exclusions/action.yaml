@@ -1,0 +1,92 @@
+name: govulncheck CVE Exclusions
+description: >-
+  Run govulncheck in source mode on the exact Go version in go.mod (a
+  patched toolchain would report nothing) and append the CVEs it proves
+  unreachable to the hand-written excluded-cves.txt, in a temp file. For
+  scans of the checkout only.
+
+inputs:
+  excluded-cves-file:
+    description: Hand-written exclusions file to include, if it exists
+    required: false
+    default: excluded-cves.txt
+
+outputs:
+  path:
+    description: Combined ignore file, empty if there is nothing to exclude
+    value: ${{ steps.combine.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read Go version from go.mod
+      id: go-version
+      shell: bash
+      run: |
+        version=""
+        [[ -f go.mod ]] && version=$(awk '$1 == "go" { print $2; exit }' go.mod)
+        if [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]; then
+          version="${version}.0"
+        fi
+        echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+    - name: Setup Go
+      if: steps.go-version.outputs.version != ''
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: ${{ steps.go-version.outputs.version }}
+        cache: false
+
+    - name: Combine hand-written and govulncheck exclusions
+      id: combine
+      shell: bash
+      env:
+        GO_VERSION: ${{ steps.go-version.outputs.version }}
+        HAND_WRITTEN: ${{ inputs.excluded-cves-file }}
+      run: |
+        out="${RUNNER_TEMP}/cve-exclusions/excluded-cves.txt"
+        mkdir -p "$(dirname "$out")"
+        : > "$out"
+
+        if [[ -n "$HAND_WRITTEN" && -f "$HAND_WRITTEN" ]]; then
+          cat "$HAND_WRITTEN" >> "$out"
+          echo >> "$out"
+        fi
+
+        if [[ -n "$GO_VERSION" ]]; then
+          root="$PWD"
+          vex="${RUNNER_TEMP}/govulncheck-vex.json"
+          vex_dir="${RUNNER_TEMP}/govulncheck-vex"
+          rm -rf "$vex_dir"
+          mkdir -p "$vex_dir"
+          ok=true
+
+          if GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@latest; then
+            govulncheck="$(go env GOPATH)/bin/govulncheck"
+            i=0
+            while IFS= read -r mod; do
+              i=$((i + 1))
+              (cd "$root/$(dirname "$mod")" && GOTOOLCHAIN=local "$govulncheck" -format=openvex ./...) \
+                > "${vex_dir}/${i}.json" || ok=false
+            done < <(find . -name go.mod -not -path '*/vendor/*' -not -path '*/node_modules/*' -not -path '*/testdata/*' | sort)
+          else
+            ok=false
+          fi
+
+          if [[ "$ok" == true ]]; then
+            jq -s '{statements: [.[].statements[]?]}' "$vex_dir"/*.json > "$vex"
+            jq -r '
+              ([.statements[]? | select(.status == "affected") | .vulnerability.aliases[]?]) as $affected
+              | [.statements[]? | select(.status == "not_affected") | .vulnerability as $v
+                 | $v.aliases[]? | select(startswith("CVE-"))
+                 | select(. as $cve | $affected | index($cve) | not)
+                 | {cve: ., go: $v.name}]
+              | unique_by(.cve)[]
+              | "# govulncheck: vulnerable code not reachable (\(.go))\n\(.cve)"
+            ' "$vex" >> "$out"
+          else
+            echo "::warning::govulncheck failed; using only the hand-written exclusions" >&2
+          fi
+        fi
+
+        echo "path=$([[ -s "$out" ]] && echo "$out")" >> "$GITHUB_OUTPUT"

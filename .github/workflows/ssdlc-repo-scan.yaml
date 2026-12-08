@@ -7,10 +7,63 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.number && format('pr{0}', github.event.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions: {}
 
 jobs:
-  repo-scan:
+  gitleaks:
+    name: Gitleaks
+    runs-on: ubuntu-latest
+    continue-on-error: true
     permissions:
-      contents: read
-    uses: canonical/telemetry-ssdlc/.github/workflows/ssdlc-repo-scan.yaml@main
+      contents: read # checkout
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run Gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          asset="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${asset}"
+          echo "${GITLEAKS_SHA256}  ${asset}" | sha256sum -c -
+          tar -xzf "$asset" gitleaks
+
+          # Scan only the checked-out ref, not every branch (gitleaks' default log-opts add --all).
+          ./gitleaks detect --source . --report-format sarif --report-path gitleaks.sarif --exit-code 1 --redact --verbose --log-opts="--full-history --diff-filter=tuxdb"
+
+      - name: Upload Gitleaks report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gitleaks-sarif
+          path: gitleaks.sarif
+          if-no-files-found: ignore
+
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # checkout
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        run: |
+          pipx install zizmor
+          targets=(.github/workflows)
+          [[ -d .github/actions ]] && targets+=(.github/actions)
+          zizmor --persona=pedantic "${targets[@]}"

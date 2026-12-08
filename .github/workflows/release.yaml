@@ -5,17 +5,196 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 permissions: {}
 
 jobs:
-  release:
+  # 1. Run semantic-release to determine version, tag, and create GitHub Release
+  semantic-release:
+    name: Semantic Release
+    runs-on: ubuntu-latest
     permissions:
       contents: write # create the release and tag
       issues: write # comment on issues referenced by released commits
       pull-requests: write # comment on PRs referenced by released commits
-    uses: canonical/telemetry-ssdlc/.github/workflows/release.yaml@main
-    secrets:
-      SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
-      LAUNCHPAD_TOKEN: ${{ secrets.LAUNCHPAD_TOKEN }}
-      LAUNCHPAD_USER: ${{ secrets.LAUNCHPAD_USER }}
-      RELEASE_BOT_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN }}
+    outputs:
+      new-release-published: ${{ steps.semantic.outputs.new_release_published }}
+      new-release-version: ${{ steps.semantic.outputs.new_release_version }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Configure semantic-release
+        run: |
+          cat > .releaserc.json << 'EOF'
+          {
+            "plugins": [
+              "@semantic-release/commit-analyzer",
+              "@semantic-release/release-notes-generator",
+              [
+                "@semantic-release/github",
+                {
+                  "successComment": false
+                }
+              ]
+            ]
+          }
+          EOF
+
+      - name: Semantic Release
+        uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e # v8.1.4
+        id: semantic
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Release summary
+        if: steps.semantic.outputs.new_release_published == 'true'
+        run: |
+          echo "### Release v${STEPS_SEMANTIC_OUTPUTS_NEW_RELEASE_VERSION}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tag: ${STEPS_SEMANTIC_OUTPUTS_NEW_RELEASE_GIT_TAG}" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          STEPS_SEMANTIC_OUTPUTS_NEW_RELEASE_VERSION: ${{ steps.semantic.outputs.new_release_version }}
+          STEPS_SEMANTIC_OUTPUTS_NEW_RELEASE_GIT_TAG: ${{ steps.semantic.outputs.new_release_git_tag }}
+
+  # 2. Launchpad builds and publishes the snap from its mirror of this repo
+  launchpad:
+    name: Sync to Launchpad
+    needs: semantic-release
+    if: needs.semantic-release.outputs.new-release-published == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # checkout
+
+    steps:
+      - name: Checkout the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.semantic-release.outputs.new-release-version }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Write version
+        env:
+          VERSION: ${{ needs.semantic-release.outputs.new-release-version }}
+        run: |
+          sed -i "s/^version: .*/version: '${VERSION}'/" snap/snapcraft.yaml
+          grep '^version:' snap/snapcraft.yaml
+
+      - name: Push to Launchpad Git
+        env:
+          LP_USER: ${{ secrets.LAUNCHPAD_USER }}
+          LP_TOKEN: ${{ secrets.LAUNCHPAD_TOKEN }}
+          VERSION: ${{ needs.semantic-release.outputs.new-release-version }}
+        run: |
+          if [[ -z "$LP_TOKEN" ]]; then
+            echo "::error::LAUNCHPAD_TOKEN is not configured or empty" >&2
+            exit 1
+          fi
+          if [[ -z "$LP_USER" ]]; then
+            echo "::error::LAUNCHPAD_USER is not configured or empty" >&2
+            exit 1
+          fi
+
+          git add -A
+          if ! git diff --cached --quiet; then
+            git -c user.name="github-actions[bot]" \
+              -c user.email="github-actions[bot]@users.noreply.github.com" \
+              commit -m "chore: set version to ${VERSION} for Launchpad build"
+          fi
+
+          # The Launchpad repo is a build mirror, so its tip is always replaced.
+          git push --force "https://${LP_USER}:${LP_TOKEN}@git.launchpad.net/~canonical-telemetry/golioth-gateway/+git/golioth-gateway" "HEAD:refs/heads/main"
+
+  # 3. Commit version bump back to main
+  commit-version:
+    name: Commit version update
+    runs-on: ubuntu-latest
+    needs: [semantic-release, launchpad]
+    if: >-
+      always() &&
+      needs.semantic-release.outputs.new-release-published == 'true' &&
+      needs.launchpad.result == 'success'
+    permissions:
+      contents: write # push the version bump commit
+      pull-requests: write # approve and auto-merge the version bump PR
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Update version in the snap
+        env:
+          VERSION: ${{ needs.semantic-release.outputs.new-release-version }}
+        run: |
+          sed -i "s/^version: .*/version: '${VERSION}'/" snap/snapcraft.yaml
+
+      - name: Create version bump PR and enable auto-merge
+        env:
+          VERSION: ${{ needs.semantic-release.outputs.new-release-version }}
+          BOT_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN }}
+          ACTIONS_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "canonical-telemetry-team"
+          git config user.email "182218678+canonical-telemetry-team@users.noreply.github.com"
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No version changes detected across craft files. Skipping PR creation."
+            exit 0
+          fi
+
+          if [[ -z "${BOT_TOKEN}" ]]; then
+            echo "::error::RELEASE_BOT_TOKEN is not configured or empty. A token with write access to ${GITHUB_REPOSITORY} is required to open the version bump PR." >&2
+            exit 1
+          fi
+
+          branch="chore/bump-version-${VERSION}"
+          pr_title="chore: bump version to ${VERSION}"
+
+          # 1. Configure git credentials via GitHub CLI and push branch
+          GH_TOKEN="${BOT_TOKEN}" gh auth setup-git
+          git checkout -B "${branch}"
+          git commit -m "${pr_title}"
+          GH_TOKEN="${BOT_TOKEN}" git push --force origin "${branch}"
+
+          # 2. Get existing PR or create a new one as canonical-telemetry-team (Entity 1)
+          # Restrict to same-repository PRs targeting main to prevent fork branch shadowing
+          pr_url=$(GH_TOKEN="${BOT_TOKEN}" gh pr list \
+            --repo "${GITHUB_REPOSITORY}" \
+            --head "${branch}" \
+            --base "main" \
+            --state open \
+            --json url,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository == false)][0].url // empty')
+
+          if [[ -z "${pr_url}" ]]; then
+            pr_url=$(GH_TOKEN="${BOT_TOKEN}" gh pr create \
+              --repo "${GITHUB_REPOSITORY}" \
+              --head "${branch}" \
+              --base "main" \
+              --title "${pr_title}" \
+              --body "Automated version bump following release v${VERSION}.")
+            echo "Opened PR: ${pr_url}"
+          else
+            echo "Reusing existing open PR: ${pr_url}"
+          fi
+
+          # 3. Approve PR using default GITHUB_TOKEN (Entity 2)
+          GH_TOKEN="${ACTIONS_TOKEN}" gh pr review --approve "${pr_url}"
+
+          # 4. Enable auto-merge (squash into main)
+          GH_TOKEN="${ACTIONS_TOKEN}" gh pr merge --auto --squash "${pr_url}"
+
+          echo "Successfully enabled auto-merge on ${pr_url}"
